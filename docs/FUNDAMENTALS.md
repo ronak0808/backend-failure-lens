@@ -42,10 +42,18 @@ A beginner-friendly reference for the core concepts behind **Backend Failure Len
       serializer_class = VendorSerializer
   ```
 
-### Common HTTP Status Codes in Our Sample API
-- **`200 OK`**: Request succeeded (`GET /api/health/`, `GET /api/organisations/`, `GET /api/vendors/`).
+### Common HTTP Status Codes in Our API
+- **`200 OK`**: Request succeeded (`GET /api/health/`, `GET /api/organisations/`, `GET /api/vendors/`, `GET /api/incidents/`).
 - **`201 Created`**: A new record was validated and saved (`POST /api/organisations/`, `POST /api/vendors/`).
 - **`400 Bad Request`**: Input failed serializer validation (e.g., blank `name`, invalid `email`, missing or non-existent `organisation`).
+- **`403 Forbidden`**: Request lacked required authentication (`GET /api/incidents/` with DRF's default `SessionAuthentication` + `IsAuthenticated`).
+- **`404 Not Found`**: Requested resource ID does not exist (e.g., `GET /api/incidents/999999/`).
+- **`405 Method Not Allowed`**: HTTP verb is not supported on a read-only view (e.g., `POST`/`DELETE` on `/api/incidents/`).
+
+### Read-Only Views, `IsAuthenticated`, and Pagination
+- **`ListAPIView` & `RetrieveAPIView`:** DRF generic views that only expose `GET` (list or single record). Using them enforces read-only endpoints without adding write/delete handlers.
+- **`permission_classes = [IsAuthenticated]`:** Blocks anonymous requests from reading incident records while keeping `sample_api` unchanged. Because `config/settings.py` leaves `DEFAULT_AUTHENTICATION_CLASSES` at DRF's default, `SessionAuthentication` and `BasicAuthentication` are active automatically.
+- **`PageNumberPagination`:** Splits long list responses into predictable pages (`count`, `next`, `previous`, `results`) so a single request never returns unbounded rows. Our `IncidentPagination` uses `page_size = 20` and `max_page_size = 100`.
 
 ## 4. Django Models, ORM, and Relationships
 - A **Django model** is a Python class that represents a database table. The **ORM** (Object-Relational Mapper) lets you query and save rows in Python (e.g., `Organisation.objects.create(name='Acme Corp')`) instead of writing raw SQL.

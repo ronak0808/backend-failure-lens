@@ -2,13 +2,19 @@ import importlib
 import logging
 
 import pytest
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
 from django.test import Client
-from django.urls import clear_url_caches
+from django.urls import clear_url_caches, reverse
+from django.utils import timezone
+from rest_framework.test import APIClient
 
 import config.urls
 import sample_api.urls
 
 from .models import Incident
+from .serializers import IncidentSerializer
 from .services import capture_incident
 
 
@@ -98,3 +104,203 @@ def test_capture_incident_service_handles_missing_resolver_match(rf):
     assert incident.method == 'GET'
     assert incident.route == 'unknown'
     assert incident.exception_type == 'ValueError'
+
+
+APPROVED_INCIDENT_FIELDS = {'id', 'occurred_at', 'method', 'route', 'exception_type'}
+
+
+@pytest.fixture
+def api_client():
+    return APIClient()
+
+
+@pytest.fixture
+def authenticated_client(db, api_client):
+    user = get_user_model().objects.create_user(
+        username='developer',
+        password='safe-test-password',
+    )
+    api_client.force_authenticate(user=user)
+    return api_client
+
+
+@pytest.mark.django_db
+def test_authenticated_user_can_list_incidents(authenticated_client):
+    incident = Incident.objects.create(
+        method='GET',
+        route='api/test-failure/',
+        exception_type='RuntimeError',
+    )
+
+    response = authenticated_client.get(reverse('incident-list'))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body['count'] == 1
+    assert body['next'] is None
+    assert body['previous'] is None
+    assert len(body['results']) == 1
+    assert body['results'][0]['id'] == incident.id
+    assert set(body['results'][0].keys()) == APPROVED_INCIDENT_FIELDS
+
+
+@pytest.mark.django_db
+def test_authenticated_user_can_retrieve_incident(authenticated_client):
+    incident = Incident.objects.create(
+        method='POST',
+        route='api/vendors/',
+        exception_type='KeyError',
+    )
+
+    response = authenticated_client.get(
+        reverse('incident-detail', kwargs={'pk': incident.id})
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert set(data.keys()) == APPROVED_INCIDENT_FIELDS
+    assert data['id'] == incident.id
+    assert data['method'] == 'POST'
+    assert data['route'] == 'api/vendors/'
+    assert data['exception_type'] == 'KeyError'
+
+
+@pytest.mark.django_db
+def test_unauthenticated_requests_cannot_access_incidents(api_client):
+    incident = Incident.objects.create(
+        method='GET',
+        route='api/test-failure/',
+        exception_type='RuntimeError',
+    )
+
+    list_response = api_client.get(reverse('incident-list'))
+    detail_response = api_client.get(
+        reverse('incident-detail', kwargs={'pk': incident.id})
+    )
+
+    assert list_response.status_code == 403
+    assert detail_response.status_code == 403
+
+
+@pytest.mark.django_db
+def test_list_incidents_ordered_newest_first(authenticated_client):
+    now = timezone.now()
+    older = Incident.objects.create(
+        method='GET',
+        route='api/older/',
+        exception_type='ValueError',
+    )
+    middle = Incident.objects.create(
+        method='GET',
+        route='api/middle/',
+        exception_type='KeyError',
+    )
+    newest = Incident.objects.create(
+        method='GET',
+        route='api/newest/',
+        exception_type='RuntimeError',
+    )
+    Incident.objects.filter(pk=older.pk).update(occurred_at=now - timedelta(minutes=10))
+    Incident.objects.filter(pk=middle.pk).update(occurred_at=now - timedelta(minutes=5))
+    Incident.objects.filter(pk=newest.pk).update(occurred_at=now)
+
+    response = authenticated_client.get(reverse('incident-list'))
+
+    assert response.status_code == 200
+    returned_ids = [item['id'] for item in response.json()['results']]
+    assert returned_ids == [newest.id, middle.id, older.id]
+
+
+@pytest.mark.django_db
+def test_list_incidents_default_pagination(authenticated_client):
+    Incident.objects.bulk_create(
+        [
+            Incident(
+                method='GET',
+                route=f'api/route-{index}/',
+                exception_type='RuntimeError',
+            )
+            for index in range(25)
+        ]
+    )
+
+    page_one = authenticated_client.get(reverse('incident-list'))
+    assert page_one.status_code == 200
+    body_one = page_one.json()
+    assert body_one['count'] == 25
+    assert len(body_one['results']) == 20
+    assert body_one['next'] is not None
+    assert body_one['previous'] is None
+
+    page_two = authenticated_client.get(reverse('incident-list'), {'page': 2})
+    assert page_two.status_code == 200
+    body_two = page_two.json()
+    assert body_two['count'] == 25
+    assert len(body_two['results']) == 5
+    assert body_two['next'] is None
+    assert body_two['previous'] is not None
+
+
+@pytest.mark.django_db
+def test_list_incidents_caps_page_size_at_max(authenticated_client):
+    Incident.objects.bulk_create(
+        [
+            Incident(
+                method='GET',
+                route=f'api/route-{index}/',
+                exception_type='RuntimeError',
+            )
+            for index in range(105)
+        ]
+    )
+
+    custom_page = authenticated_client.get(reverse('incident-list'), {'page_size': 5})
+    assert custom_page.status_code == 200
+    assert len(custom_page.json()['results']) == 5
+
+    oversized_page = authenticated_client.get(
+        reverse('incident-list'),
+        {'page_size': 500},
+    )
+    assert oversized_page.status_code == 200
+    assert oversized_page.json()['count'] == 105
+    assert len(oversized_page.json()['results']) == 100
+
+
+@pytest.mark.django_db
+def test_nonexistent_incident_returns_404(authenticated_client):
+    response = authenticated_client.get(
+        reverse('incident-detail', kwargs={'pk': 999999})
+    )
+
+    assert response.status_code == 404
+
+
+def test_incident_serializer_fields_are_read_only():
+    serializer = IncidentSerializer()
+
+    assert set(serializer.fields.keys()) == APPROVED_INCIDENT_FIELDS
+    assert all(field.read_only for field in serializer.fields.values())
+
+
+@pytest.mark.django_db
+def test_incident_endpoints_reject_write_methods(authenticated_client):
+    incident = Incident.objects.create(
+        method='GET',
+        route='api/test-failure/',
+        exception_type='RuntimeError',
+    )
+
+    post_response = authenticated_client.post(reverse('incident-list'), {}, format='json')
+    patch_response = authenticated_client.patch(
+        reverse('incident-detail', kwargs={'pk': incident.id}),
+        {'method': 'POST'},
+        format='json',
+    )
+    delete_response = authenticated_client.delete(
+        reverse('incident-detail', kwargs={'pk': incident.id})
+    )
+
+    assert post_response.status_code == 405
+    assert patch_response.status_code == 405
+    assert delete_response.status_code == 405

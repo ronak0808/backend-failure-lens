@@ -43,3 +43,14 @@ Add a brief entry whenever you finish a milestone, debug a tricky issue, or lear
 - **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `incidents` `0001_initial` is applied, and all `18` `pytest` tests passed (`13` existing `sample_api` + `5` new `incidents`).
 - **Limitations:** Stores only minimal fields (no messages, tracebacks, bodies, query params, or headers yet), uses SQLite temporarily, and does not capture DRF-handled exceptions.
 - **Next Step:** Design sanitization/redaction rules, richer capture fields, DRF exception-handler integration, and PostgreSQL persistence.
+
+### 2026-12-19 — Incident Management API Milestone
+- **Topic:** Read-only DRF endpoints, authentication, ordering, and page-number pagination for captured incidents
+- **What We Implemented:**
+  - Added read-only `IncidentSerializer` exposing only `id`, `occurred_at`, `method`, `route`, and `exception_type`.
+  - Added `IncidentPagination` (`page_size=20`, `max_page_size=100`), `IncidentListView` (`ListAPIView`, ordered `-occurred_at`, `-id`), and `IncidentDetailView` (`RetrieveAPIView`) with `permission_classes = [IsAuthenticated]`.
+  - Mounted routes at `/api/incidents/` and `/api/incidents/<int:pk>/` without changing failure-capture behavior or `sample_api`.
+- **What We Learned:** Using `ListAPIView`/`RetrieveAPIView` keeps the API strictly read-only (`405` on write methods); leaving DRF's `DEFAULT_AUTHENTICATION_CLASSES` at its defaults activates `SessionAuthentication` + `BasicAuthentication` (returning `403` to anonymous requests); and explicit `-id` tie-breaking keeps newest-first ordering deterministic.
+- **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate --check` exited `0`, and all `27` `pytest` tests passed (`14` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
+- **Limitations:** No filtering/search, no update/delete endpoints, still on temporary SQLite, and no login/token endpoint yet beyond Django's built-in session/basic auth.
+- **Next Step:** Plan PostgreSQL persistence, richer sanitized capture fields, and DRF exception-handler integration.

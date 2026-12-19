@@ -1,6 +1,6 @@
 # API Documentation
 
-> **Status:** The **Sample API** endpoints under `/api/` are **implemented** (temporary SQLite, no authentication/permissions yet). The **Incident-Management API** endpoints under `/api/v1/` are **planned** and may change before implementation.
+> **Status:** The **Sample API** endpoints (`/api/`) and read-only **Incident Management API** endpoints (`/api/incidents/`) are **implemented** (temporary SQLite). Sample API endpoints remain open for local development; Incident Management endpoints require an authenticated user. Planned AI investigation and draft test-generation endpoints remain **planned**.
 
 ## Implemented Sample API Endpoints (`/api/`)
 
@@ -99,7 +99,57 @@ Creates a new vendor linked to an existing organisation. Pass the parent organis
 }
 ```
 
-## Planned Conventions (Incident-Management API)
+## Implemented Incident Management API Endpoints (`/api/incidents/`)
+
+- **Format:** JSON (`application/json`) via DRF `JSONRenderer`
+- **Authentication / Permissions:** `IsAuthenticated` using DRF's default authentication classes (`SessionAuthentication` and `BasicAuthentication`). Unauthenticated requests return `403 Forbidden`.
+- **Read-only:** Only `GET` is allowed (`POST`, `PATCH`, `DELETE` return `405 Method Not Allowed`).
+- **Ordering:** Newest first (`occurred_at` descending, with `id` descending as tie-breaker).
+- **Pagination:** `PageNumberPagination` with default `page_size=20`, optional `?page_size=<n>`, and `max_page_size=100`.
+- **Exposed fields (all read-only):** `id`, `occurred_at`, `method`, `route`, `exception_type`.
+
+### `GET /api/incidents/`
+Lists captured incidents (paginated, newest first).
+
+- **Query parameters:**
+  - `page` (optional, integer, default `1`)
+  - `page_size` (optional, integer, default `20`, max `100`)
+- **Success response (`200 OK`):**
+```json
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 1,
+      "occurred_at": "2026-12-19T05:20:00Z",
+      "method": "GET",
+      "route": "api/test-failure/",
+      "exception_type": "RuntimeError"
+    }
+  ]
+}
+```
+- **Unauthenticated response (`403 Forbidden`):** DRF permission denial JSON.
+
+### `GET /api/incidents/<int:pk>/`
+Retrieves a single captured incident by primary key.
+
+- **Success response (`200 OK`):**
+```json
+{
+  "id": 1,
+  "occurred_at": "2026-12-19T05:20:00Z",
+  "method": "GET",
+  "route": "api/test-failure/",
+  "exception_type": "RuntimeError"
+}
+```
+- **Not found (`404 Not Found`):** returned when no incident matches `<pk>`.
+- **Unauthenticated response (`403 Forbidden`):** DRF permission denial JSON.
+
+## Planned Conventions (Future Incident Endpoints)
 
 - **Base path (planned):** `/api/v1/`
 - **Format:** JSON (`application/json`)

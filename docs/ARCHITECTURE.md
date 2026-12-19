@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** The **Sample API** (`sample_api`), initial Django/DRF project (`config`), and **Milestone 2 unhandled-exception capture** (`incidents` model, service, and middleware) are **implemented** using temporary SQLite storage. DRF exception-handler capture, sanitization/redaction of richer payloads, PostgreSQL persistence, incident-management endpoints, React dashboard, Gemini integration, and regression test generation remain **planned**.
+> **Status:** The **Sample API** (`sample_api`), initial Django/DRF project (`config`), **Milestone 2 unhandled-exception capture** (`incidents` model, service, and middleware), and **read-only Incident Management API** (`/api/incidents/`) are **implemented** using temporary SQLite storage. DRF exception-handler capture, richer sanitization/redaction, PostgreSQL persistence, AI investigation, React dashboard, and regression test generation remain **planned**.
 
 ## MVP Deployment Model (Planned)
 
@@ -69,6 +69,15 @@ Request → View raises unhandled exception
 ```
 
 Successful requests never call `process_exception()`, and exceptions handled internally by DRF (such as validation `400` responses) are not captured in this milestone.
+
+## Implemented Incident Management API (`incidents`)
+
+Two read-only DRF endpoints expose stored `Incident` records to authenticated users without modifying capture behavior:
+
+- **Serializer (`incidents/serializers.py`):** `IncidentSerializer` (`ModelSerializer`) exposes only `id`, `occurred_at`, `method`, `route`, and `exception_type`, with all fields marked read-only.
+- **Pagination (`incidents/views.py`):** `IncidentPagination` (`PageNumberPagination`) defaults to `20` items per page, accepts `?page_size=`, and caps page size at `100`.
+- **Views (`incidents/views.py`):** `IncidentListView` (`ListAPIView`, ordered `-occurred_at`, `-id`) and `IncidentDetailView` (`RetrieveAPIView`) both require `IsAuthenticated` using DRF's default authentication classes (`SessionAuthentication`, `BasicAuthentication`).
+- **Routes (`incidents/urls.py`, `config/urls.py`):** Mounted at `/api/incidents/` and `/api/incidents/<int:pk>/`.
 
 ## Planned Components
 
