@@ -54,3 +54,14 @@ Add a brief entry whenever you finish a milestone, debug a tricky issue, or lear
 - **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate --check` exited `0`, and all `27` `pytest` tests passed (`14` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
 - **Limitations:** No filtering/search, no update/delete endpoints, still on temporary SQLite, and no login/token endpoint yet beyond Django's built-in session/basic auth.
 - **Next Step:** Plan PostgreSQL persistence, richer sanitized capture fields, and DRF exception-handler integration.
+
+### 2026-12-19 — DRF 5xx Exception-Handler Capture Milestone
+- **Topic:** Wrapping DRF's default `EXCEPTION_HANDLER` to capture handled `5xx` exceptions without duplicating middleware capture
+- **What We Implemented:**
+  - Added `custom_exception_handler(exc, context)` in `incidents/exception_handlers.py`, wrapping `rest_framework.views.exception_handler`.
+  - Registered it via `REST_FRAMEWORK['EXCEPTION_HANDLER']` in `config/settings.py`.
+  - Reused `capture_incident(request, exc)` for responses with `status_code >= 500`, left `4xx` responses uncaptured, returned `None` unchanged for unhandled exceptions, and caught/logged persistence errors to preserve DRF responses.
+- **What We Learned:** DRF converts `APIException` subclasses into HTTP responses before Django middleware's `process_exception()` runs. Returning `None` from the custom handler keeps the handoff to middleware clean so unhandled exceptions are captured once without duplicate records.
+- **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate --check` exited `0`, and all `34` `pytest` tests passed (`21` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
+- **Limitations:** Still stores only the 5 minimal `Incident` fields on temporary SQLite; does not capture non-exception `5xx` responses returned directly by views.
+- **Next Step:** Design PostgreSQL persistence and richer sanitized capture fields (header allowlist, recursive redaction, size limits).

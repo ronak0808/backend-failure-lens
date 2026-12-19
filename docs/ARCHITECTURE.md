@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** The **Sample API** (`sample_api`), initial Django/DRF project (`config`), **Milestone 2 unhandled-exception capture** (`incidents` model, service, and middleware), and **read-only Incident Management API** (`/api/incidents/`) are **implemented** using temporary SQLite storage. DRF exception-handler capture, richer sanitization/redaction, PostgreSQL persistence, AI investigation, React dashboard, and regression test generation remain **planned**.
+> **Status:** The **Sample API** (`sample_api`), initial Django/DRF project (`config`), **middleware unhandled-exception capture**, **DRF 5xx exception-handler capture**, and **read-only Incident Management API** (`/api/incidents/`) are **implemented** using temporary SQLite storage. Richer sanitization/redaction, PostgreSQL persistence, AI investigation, React dashboard, and regression test generation remain **planned**.
 
 ## MVP Deployment Model (Planned)
 
@@ -68,7 +68,24 @@ Request → View raises unhandled exception
   → returns None → Django produces original HTTP 500 response
 ```
 
-Successful requests never call `process_exception()`, and exceptions handled internally by DRF (such as validation `400` responses) are not captured in this milestone.
+Successful requests never call `process_exception()`, and ordinary DRF `4xx` responses (such as validation `400` or `404`) are not captured.
+
+### DRF Exception Handler (`incidents/exception_handlers.py`)
+
+Configured via `REST_FRAMEWORK['EXCEPTION_HANDLER']` in `config/settings.py`:
+
+- Calls DRF's built-in `rest_framework.views.exception_handler(exc, context)` first to preserve default DRF responses.
+- If the default handler returns `None` (unhandled exception), returns `None` unchanged so Django propagates it to `IncidentCaptureMiddleware.process_exception()` without duplicate capture.
+- If the response status is `>= 500`, calls the existing `capture_incident(request, exc)` inside `try/except Exception:` (logging any capture error) and returns the original DRF `response` unchanged.
+- Leaves ordinary `4xx` responses untouched without creating an `Incident`.
+
+```text
+DRF View raises exception
+  → custom_exception_handler() calls DRF default handler
+  ├── returns None        → propagated to IncidentCaptureMiddleware (captured once)
+  ├── status >= 500       → capture_incident() (fail-safe) → original DRF 5xx returned
+  └── status < 500 (4xx)  → original DRF response returned (not captured)
+```
 
 ## Implemented Incident Management API (`incidents`)
 

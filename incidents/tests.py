@@ -4,15 +4,21 @@ import logging
 import pytest
 from datetime import timedelta
 
+from types import SimpleNamespace
+
 from django.contrib.auth import get_user_model
 from django.test import Client
 from django.urls import clear_url_caches, reverse
 from django.utils import timezone
-from rest_framework.test import APIClient
+from rest_framework.exceptions import APIException
+from rest_framework.settings import api_settings
+from rest_framework.test import APIClient, APIRequestFactory
+from rest_framework.views import APIView
 
 import config.urls
 import sample_api.urls
 
+from .exception_handlers import custom_exception_handler
 from .models import Incident
 from .serializers import IncidentSerializer
 from .services import capture_incident
@@ -304,3 +310,96 @@ def test_incident_endpoints_reject_write_methods(authenticated_client):
     assert post_response.status_code == 405
     assert patch_response.status_code == 405
     assert delete_response.status_code == 405
+
+
+class _ServerFailureAPIView(APIView):
+    def get(self, request):
+        raise APIException('Internal failure')
+
+
+def test_drf_exception_handler_is_registered():
+    assert api_settings.EXCEPTION_HANDLER is custom_exception_handler
+
+
+@pytest.mark.django_db
+def test_drf_handled_5xx_exception_creates_incident():
+    factory = APIRequestFactory()
+    request = factory.get('/api/drf-500/?secret=do-not-store')
+    request.resolver_match = SimpleNamespace(route='api/drf-500/')
+
+    response = _ServerFailureAPIView.as_view()(request)
+
+    assert response.status_code == 500
+    assert response.data == {'detail': 'Internal failure'}
+    assert Incident.objects.count() == 1
+
+    incident = Incident.objects.get()
+    assert incident.method == 'GET'
+    assert incident.route == 'api/drf-500/'
+    assert incident.exception_type == 'APIException'
+
+
+@pytest.mark.django_db
+def test_drf_validation_error_400_does_not_create_incident(api_client):
+    response = api_client.post(
+        reverse('organisation-list-create'),
+        {'name': ''},
+        format='json',
+    )
+
+    assert response.status_code == 400
+    assert Incident.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_drf_not_found_error_404_does_not_create_incident(authenticated_client):
+    response = authenticated_client.get(
+        reverse('incident-detail', kwargs={'pk': 999999})
+    )
+
+    assert response.status_code == 404
+    assert Incident.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_drf_handler_returns_none_for_unhandled_exception_without_capturing():
+    factory = APIRequestFactory()
+    request = factory.get('/api/unhandled/')
+    request.resolver_match = SimpleNamespace(route='api/unhandled/')
+
+    response = custom_exception_handler(
+        RuntimeError('Unhandled DRF view error'),
+        {'request': request},
+    )
+
+    assert response is None
+    assert Incident.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_drf_5xx_preserves_response_when_capture_fails(monkeypatch, caplog):
+    def broken_capture(request, exception):
+        raise RuntimeError('Database unavailable')
+
+    monkeypatch.setattr('incidents.exception_handlers.capture_incident', broken_capture)
+
+    factory = APIRequestFactory()
+    request = factory.get('/api/drf-500/')
+    request.resolver_match = SimpleNamespace(route='api/drf-500/')
+
+    with caplog.at_level(logging.ERROR, logger='incidents.exception_handlers'):
+        response = _ServerFailureAPIView.as_view()(request)
+
+    assert response.status_code == 500
+    assert response.data == {'detail': 'Internal failure'}
+    assert Incident.objects.count() == 0
+    assert 'Failed to capture incident' in caplog.text
+
+
+@pytest.mark.django_db
+def test_unhandled_exception_captured_once_by_middleware(debug_urls, no_raise_client):
+    response = no_raise_client.get('/api/test-failure/')
+
+    assert response.status_code == 500
+    assert Incident.objects.count() == 1
+    assert Incident.objects.get().exception_type == 'RuntimeError'

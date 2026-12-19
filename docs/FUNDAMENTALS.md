@@ -19,7 +19,7 @@ A beginner-friendly reference for the core concepts behind **Backend Failure Len
 - **Fail-safe capture:** Capture middleware must wrap its own persistence logic in `try/except`, log any capture error, and still return `None`. A database bug inside the capture tool must never replace the app's original error.
 - **Middleware placement:** Django calls `process_exception()` in reverse `MIDDLEWARE` order, so placing `IncidentCaptureMiddleware` last ensures it observes view exceptions first.
 - **DRF exception handlers** run *inside* DRF API views before an exception becomes an HTTP response. They convert API exceptions (validation, auth, permission, not found) into structured JSON responses.
-- Because DRF turns many exceptions into HTTP responses *before* Django middleware's `process_exception()` hook runs, our MVP plans to split responsibilities: middleware observes unhandled Django exceptions (implemented), while a DRF handler will handle DRF-level failures later (planned).
+- Because DRF turns many exceptions into HTTP responses *before* Django middleware's `process_exception()` hook runs, our MVP splits responsibilities: middleware observes unhandled Django exceptions, while our custom DRF `EXCEPTION_HANDLER` captures DRF-handled `5xx` responses and returns `None` unchanged for unhandled exceptions so middleware captures them once without duplication.
 
 ## 3. REST APIs with Django REST Framework (DRF)
 - DRF builds JSON APIs on top of Django using **serializers** and **views**.
