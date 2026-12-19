@@ -1,0 +1,264 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  color: #18202c;
+  background-color: #f4f6f8;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+.app-shell {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #d9e0e7;
+}
+
+.app-header h1 {
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+}
+
+.subtitle,
+.muted {
+  color: #5b6776;
+  font-size: 0.9rem;
+}
+
+.session-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-card,
+.panel {
+  background: #ffffff;
+  border: 1px solid #d9e0e7;
+  border-radius: 10px;
+  padding: 24px;
+  box-shadow: 0 1px 2px rgba(24, 32, 44, 0.04);
+}
+
+.login-card {
+  max-width: 440px;
+  margin: 32px auto 0;
+}
+
+.login-card h2 {
+  font-size: 1.25rem;
+  margin-bottom: 8px;
+}
+
+.login-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.login-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.login-form input {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  border: 1px solid #c6d0da;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #18202c;
+}
+
+.login-form input:focus {
+  outline: 2px solid #2f5fa7;
+  outline-offset: 1px;
+  border-color: #2f5fa7;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: #2f5fa7;
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #254d8a;
+}
+
+.btn-secondary {
+  background: #ffffff;
+  color: #18202c;
+  border-color: #c6d0da;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #f0f3f6;
+}
+
+.alert {
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.alert-error {
+  background: #fdf2f2;
+  color: #9b1c1c;
+  border: 1px solid #f5c2c7;
+}
+
+.panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.panel-header h2 {
+  font-size: 1.2rem;
+}
+
+.state-message {
+  padding: 36px 16px;
+  text-align: center;
+  color: #5b6776;
+}
+
+.table-wrapper {
+  overflow-x: auto;
+}
+
+.incident-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.incident-table th,
+.incident-table td {
+  padding: 12px 10px;
+  text-align: left;
+  border-bottom: 1px solid #e6ebf0;
+  vertical-align: middle;
+}
+
+.incident-table th {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #5b6776;
+  background: #f8fafc;
+}
+
+.incident-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.exception-cell {
+  font-weight: 600;
+  color: #9b1c1c;
+}
+
+.route-cell {
+  word-break: break-word;
+}
+
+.timestamp-cell {
+  white-space: nowrap;
+  color: #414d5c;
+  font-variant-numeric: tabular-nums;
+}
+
+.method-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: 4px;
+  background: #e9eff7;
+  color: #254d8a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e6ebf0;
+}
+
+.pagination-controls {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .login-card,
+  .panel {
+    padding: 16px;
+  }
+
+  .app-shell {
+    padding: 16px 12px 32px;
+  }
+}
