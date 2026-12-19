@@ -162,6 +162,24 @@ Retrieves a single captured incident by primary key, including sanitized debuggi
 - **Not found (`404 Not Found`):** returned when no incident matches `<pk>`.
 - **Unauthenticated response (`403 Forbidden`):** DRF permission denial JSON.
 
+### `GET /api/incidents/<int:pk>/regression-test/`
+Returns a deterministic, unexecuted `pytest` regression-test **draft** generated from the stored incident (no DB mutations, no filesystem writes, no test execution).
+
+- **Authentication / Read-only:** Requires `IsAuthenticated` (`403` when anonymous). Only `GET` is allowed (`POST`/`DELETE` return `405`).
+- **Response (`200 OK`):**
+```json
+{
+  "filename": "test_incident_1_runtimeerror.py",
+  "code": "# DRAFT ONLY - Manual developer review required before running.\n...",
+  "assumptions": ["..."],
+  "missing_data": ["..."],
+  "reproducibility": "limited_scaffold"
+}
+```
+- **`reproducibility`:** `"limited_scaffold"` for static read-only routes (`GET`/`HEAD`/`OPTIONS`); `"insufficient_evidence"` for write methods, parameterized routes, unknown/empty routes, or unsupported methods.
+- **Not found (`404 Not Found`):** returned when no incident matches `<pk>`.
+- **Notes:** `exception_message` and `stack_trace` are intentionally excluded from `code`. Every draft includes explicit `# TODO` markers and ends with `pytest.skip(...)` so it cannot pass silently before developer review.
+
 ## Planned Conventions (Future Incident Endpoints)
 
 - **Base path (planned):** `/api/v1/`

@@ -95,3 +95,8 @@ export async function fetchIncidentDetail(authHeader, id) {
   const url = `${INCIDENTS_ENDPOINT}${encodeURIComponent(id)}/`
   return requestJson(authHeader, url, 'Failed to load incident details')
 }
+
+export async function fetchRegressionTestDraft(authHeader, id) {
+  const url = `${INCIDENTS_ENDPOINT}${encodeURIComponent(id)}/regression-test/`
+  return requestJson(authHeader, url, 'Failed to generate regression test draft')
+}

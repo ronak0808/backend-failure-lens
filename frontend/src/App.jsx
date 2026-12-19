@@ -4,6 +4,7 @@ import {
   encodeBasicAuth,
   fetchIncidentDetail,
   fetchIncidents,
+  fetchRegressionTestDraft,
 } from './api.js'
 import IncidentDetail from './components/IncidentDetail.jsx'
 import IncidentList from './components/IncidentList.jsx'
@@ -36,6 +37,16 @@ export default function App() {
   const [detailError, setDetailError] = useState('')
   const [detailErrorStatus, setDetailErrorStatus] = useState(null)
 
+  const [regressionDraft, setRegressionDraft] = useState(null)
+  const [isDraftLoading, setIsDraftLoading] = useState(false)
+  const [draftError, setDraftError] = useState('')
+
+  function resetDraftState() {
+    setRegressionDraft(null)
+    setIsDraftLoading(false)
+    setDraftError('')
+  }
+
   function resetAllState() {
     setSession(null)
     setIncidentData(null)
@@ -48,6 +59,7 @@ export default function App() {
     setIsDetailLoading(false)
     setDetailError('')
     setDetailErrorStatus(null)
+    resetDraftState()
   }
 
   function handleSessionExpired() {
@@ -138,6 +150,7 @@ export default function App() {
     setIsDetailLoading(true)
     setDetailError('')
     setDetailErrorStatus(null)
+    resetDraftState()
 
     try {
       const detail = await fetchIncidentDetail(session.authHeader, id)
@@ -154,12 +167,34 @@ export default function App() {
     }
   }
 
+  async function loadRegressionTestDraft(id) {
+    if (!session || isDraftLoading) {
+      return
+    }
+    setIsDraftLoading(true)
+    setDraftError('')
+
+    try {
+      const draft = await fetchRegressionTestDraft(session.authHeader, id)
+      setRegressionDraft(draft)
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) {
+        handleSessionExpired()
+      } else {
+        setDraftError(err.message || 'Unable to generate regression test draft.')
+      }
+    } finally {
+      setIsDraftLoading(false)
+    }
+  }
+
   function handleBackToList() {
     setSelectedIncidentId(null)
     setIncidentDetail(null)
     setIsDetailLoading(false)
     setDetailError('')
     setDetailErrorStatus(null)
+    resetDraftState()
   }
 
   function handleLogout() {
@@ -199,6 +234,10 @@ export default function App() {
             isLoading={isDetailLoading}
             error={detailError}
             errorStatus={detailErrorStatus}
+            regressionDraft={regressionDraft}
+            isDraftLoading={isDraftLoading}
+            draftError={draftError}
+            onGenerateDraft={() => loadRegressionTestDraft(selectedIncidentId)}
             onBack={handleBackToList}
             onRetry={() => loadIncidentDetail(selectedIncidentId)}
           />

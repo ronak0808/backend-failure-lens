@@ -1,5 +1,7 @@
+import ast
 import importlib
 import logging
+import re
 import uuid
 
 import pytest
@@ -30,6 +32,7 @@ from .services import (
     extract_stack_trace,
     sanitize_exception_message,
 )
+from .test_generator import generate_regression_test_draft
 
 
 def _reload_urls():
@@ -953,3 +956,319 @@ def test_filter_incidents_still_requires_authentication(api_client):
     response = api_client.get(reverse('incident-list'), {'method': 'GET'})
 
     assert response.status_code == 403
+
+
+def _assert_draft_safety(draft, incident):
+    """Verify every draft parses cleanly and obeys safety/honesty invariants."""
+    tree = ast.parse(draft.code)
+    assert 'DRAFT ONLY' in draft.code
+    assert 'NOT a guaranteed reproduction' in draft.code
+    assert 'pytest.skip(' in draft.code
+    assert 'TODO:' in draft.code
+    assert 'status_code < 500' not in draft.code
+    assert re.fullmatch(r'test_incident_[a-z0-9_]+\.py', draft.filename)
+
+    func_defs = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+    assert len(func_defs) == 1
+    assert re.fullmatch(r'test_[a-z0-9_]+', func_defs[0].name)
+
+    # Safety gate must be the first executable statement so drafts never fire requests.
+    first_stmt = func_defs[0].body[0]
+    assert isinstance(first_stmt, ast.Expr)
+    assert isinstance(first_stmt.value, ast.Call)
+    assert isinstance(first_stmt.value.func, ast.Attribute)
+    assert isinstance(first_stmt.value.func.value, ast.Name)
+    assert first_stmt.value.func.value.id == 'pytest'
+    assert first_stmt.value.func.attr == 'skip'
+
+    if getattr(incident, 'exception_message', ''):
+        assert incident.exception_message not in draft.code
+    if getattr(incident, 'stack_trace', ''):
+        assert incident.stack_trace not in draft.code
+
+
+@pytest.mark.django_db
+def test_generate_draft_for_static_get_route():
+    req_id = uuid.uuid4()
+    incident = Incident.objects.create(
+        request_id=req_id,
+        method='GET',
+        route='api/test-failure/',
+        exception_type='RuntimeError',
+        exception_message='SECRET_MESSAGE_DO_NOT_EMBED',
+        stack_trace='/secret/path/views.py:10 in boom',
+    )
+
+    draft = generate_regression_test_draft(incident)
+
+    _assert_draft_safety(draft, incident)
+    assert draft.reproducibility == 'limited_scaffold'
+    assert f'# Incident ID: {incident.id}' in draft.code
+    assert f'# Request ID: {req_id}' in draft.code
+    assert "path = '/api/test-failure/'" in draft.code
+    assert 'response = client.get(path)' in draft.code
+    assert draft.code.index('pytest.skip(') < draft.code.index('client = APIClient()')
+    assert draft.code.index('pytest.skip(') < draft.code.index('response = client.get(path)')
+    assert 'complete all TODOs' in draft.code
+    assert 'review the' in draft.code
+    assert 'deliberately remove this safety gate' in draft.code
+    assert draft.assumptions
+    assert draft.missing_data
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('method', ['POST', 'PUT', 'PATCH', 'DELETE'])
+def test_generate_draft_for_write_methods_identifies_missing_data(method):
+    incident = Incident.objects.create(
+        request_id=uuid.uuid4(),
+        method=method,
+        route='api/vendors/',
+        exception_type='KeyError',
+        exception_message='internal key detail',
+        stack_trace='/app/views.py:42 in handle',
+    )
+
+    draft = generate_regression_test_draft(incident)
+
+    _assert_draft_safety(draft, incident)
+    assert draft.reproducibility == 'insufficient_evidence'
+    missing_text = ' '.join(draft.missing_data)
+    assert 'database state' in missing_text
+    if method in {'POST', 'PUT', 'PATCH'}:
+        request_call = f"client.{method.lower()}(path, payload, format='json')"
+        assert 'Request body payload' in missing_text
+        assert 'payload = {}' in draft.code
+        assert request_call in draft.code
+        assert draft.code.index('pytest.skip(') < draft.code.index('client = APIClient()')
+        assert draft.code.index('pytest.skip(') < draft.code.index(request_call)
+    else:
+        assert 'payload = {}' not in draft.code
+        assert 'client.delete(path)' in draft.code
+        assert draft.code.index('pytest.skip(') < draft.code.index('client = APIClient()')
+        assert draft.code.index('pytest.skip(') < draft.code.index('client.delete(path)')
+
+
+@pytest.mark.django_db
+def test_generate_draft_for_parameterized_route():
+    incident = Incident.objects.create(
+        request_id=uuid.uuid4(),
+        method='GET',
+        route='api/incidents/<int:pk>/',
+        exception_type='RuntimeError',
+    )
+
+    draft = generate_regression_test_draft(incident)
+
+    _assert_draft_safety(draft, incident)
+    assert draft.reproducibility == 'insufficient_evidence'
+    assert any('<int:pk>' in item for item in draft.missing_data)
+    assert 'path = None' in draft.code
+    assert "client.get('/api/incidents/<int:pk>/')" not in draft.code
+    assert draft.code.index('pytest.skip(') < draft.code.index('client = APIClient()')
+    assert draft.code.index('pytest.skip(') < draft.code.index('# response = client.get(path)')
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('route', ['unknown', ''])
+def test_generate_draft_for_unknown_route(route):
+    incident = Incident.objects.create(
+        request_id=uuid.uuid4(),
+        method='GET',
+        route=route,
+        exception_type='RuntimeError',
+    )
+
+    draft = generate_regression_test_draft(incident)
+
+    _assert_draft_safety(draft, incident)
+    assert draft.reproducibility == 'insufficient_evidence'
+    assert any('Resolved URL route' in item for item in draft.missing_data)
+    assert 'response = client.get(' not in '\n'.join(
+        line for line in draft.code.splitlines() if not line.lstrip().startswith('#')
+    )
+
+
+@pytest.mark.django_db
+def test_generate_draft_for_missing_request_id():
+    incident = Incident.objects.create(
+        request_id=None,
+        method='GET',
+        route='api/health/',
+        exception_type='RuntimeError',
+    )
+
+    draft = generate_regression_test_draft(incident)
+
+    _assert_draft_safety(draft, incident)
+    assert '# Request ID: not recorded' in draft.code
+    assert any('Request correlation ID' in item for item in draft.missing_data)
+
+
+def test_generate_draft_for_empty_evidence():
+    incident = SimpleNamespace(
+        id=None,
+        request_id=None,
+        method='',
+        route='',
+        exception_type='',
+        exception_message='DO_NOT_LEAK_MESSAGE',
+        stack_trace='DO_NOT_LEAK_TRACE',
+    )
+
+    draft = generate_regression_test_draft(incident)
+
+    _assert_draft_safety(draft, incident)
+    assert draft.reproducibility == 'insufficient_evidence'
+    assert '# Incident ID: unknown' in draft.code
+    assert '# Request ID: not recorded' in draft.code
+    missing_text = ' '.join(draft.missing_data)
+    assert 'Valid HTTP method' in missing_text
+    assert 'Resolved URL route' in missing_text
+
+
+def test_generate_draft_prevents_quote_newline_and_code_injection():
+    malicious_route = "api/x/'; import os; os.system('id')\n\"\"\"\nassert True #"
+    malicious_exc = "BoomError\nimport subprocess\n'''\ndef evil(): pass"
+    malicious_method = "GET\nimport sys"
+    incident = SimpleNamespace(
+        id=99,
+        request_id='not-a-valid-uuid\nimport os',
+        method=malicious_method,
+        route=malicious_route,
+        exception_type=malicious_exc,
+        exception_message="secret_token='abc'\nimport shutil",
+        stack_trace='/tmp/evil.py:1 in x\nimport os',
+    )
+
+    draft = generate_regression_test_draft(incident)
+
+    _assert_draft_safety(draft, incident)
+    tree = ast.parse(draft.code)
+    imports = [
+        node for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+    imported_names = {
+        alias.name
+        for node in imports
+        for alias in node.names
+    }
+    assert imported_names == {'pytest', 'APIClient'}
+    # No injected statements exist in executable AST nodes.
+    assert not any(isinstance(node, ast.Assert) for node in ast.walk(tree))
+    all_func_names = [
+        node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+    ]
+    assert len(all_func_names) == 1
+    assert all_func_names[0].startswith('test_regression_incident_99_')
+    # Every comment line mentioning malicious input remains single-line escaped.
+    for line in draft.code.splitlines():
+        if line.startswith('# Observed '):
+            assert '\\n' not in line
+    assert "secret_token='abc'" not in draft.code
+    assert '/tmp/evil.py' not in draft.code
+
+
+@pytest.mark.django_db
+def test_regression_test_endpoint_returns_expected_fields_and_does_not_mutate_db(
+    authenticated_client,
+):
+    req_id = uuid.uuid4()
+    incident = Incident.objects.create(
+        request_id=req_id,
+        method='GET',
+        route='api/test-failure/',
+        exception_type='RuntimeError',
+        exception_message='SECRET_DETAIL_MESSAGE',
+        stack_trace='/secret/views.py:10 in test_failure',
+    )
+    snapshot_before = Incident.objects.values().get(pk=incident.pk)
+
+    response = authenticated_client.get(
+        reverse('incident-regression-test', kwargs={'pk': incident.pk})
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert set(data.keys()) == {
+        'filename',
+        'code',
+        'assumptions',
+        'missing_data',
+        'reproducibility',
+    }
+    assert data['reproducibility'] == 'limited_scaffold'
+    assert isinstance(data['assumptions'], list) and data['assumptions']
+    assert isinstance(data['missing_data'], list) and data['missing_data']
+    assert '# DRAFT ONLY' in data['code']
+    assert 'pytest.skip(' in data['code']
+    assert 'SECRET_DETAIL_MESSAGE' not in data['code']
+    assert '/secret/views.py' not in data['code']
+
+    assert Incident.objects.count() == 1
+    assert Incident.objects.values().get(pk=incident.pk) == snapshot_before
+
+
+@pytest.mark.django_db
+def test_regression_test_endpoint_requires_authentication(api_client):
+    incident = Incident.objects.create(
+        method='GET',
+        route='api/test-failure/',
+        exception_type='RuntimeError',
+    )
+
+    response = api_client.get(
+        reverse('incident-regression-test', kwargs={'pk': incident.pk})
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.django_db
+def test_regression_test_endpoint_returns_404_for_missing_incident(authenticated_client):
+    response = authenticated_client.get(
+        reverse('incident-regression-test', kwargs={'pk': 999999})
+    )
+
+    assert response.status_code == 404
+    assert Incident.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_regression_test_endpoint_does_not_execute_generated_code(
+    authenticated_client,
+    monkeypatch,
+):
+    incident = Incident.objects.create(
+        method='GET',
+        route='api/test-failure/',
+        exception_type='RuntimeError',
+    )
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError('Generated test code must not be executed')
+
+    monkeypatch.setattr('subprocess.run', fail_if_called)
+    monkeypatch.setattr('subprocess.Popen', fail_if_called)
+    monkeypatch.setattr('builtins.exec', fail_if_called)
+    monkeypatch.setattr('builtins.eval', fail_if_called)
+
+    response = authenticated_client.get(
+        reverse('incident-regression-test', kwargs={'pk': incident.pk})
+    )
+
+    assert response.status_code == 200
+    assert 'pytest.skip(' in response.json()['code']
+
+
+@pytest.mark.django_db
+def test_regression_test_endpoint_rejects_write_methods(authenticated_client):
+    incident = Incident.objects.create(
+        method='GET',
+        route='api/test-failure/',
+        exception_type='RuntimeError',
+    )
+    url = reverse('incident-regression-test', kwargs={'pk': incident.pk})
+
+    assert authenticated_client.post(url, {}, format='json').status_code == 405
+    assert authenticated_client.delete(url).status_code == 405

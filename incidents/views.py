@@ -1,15 +1,19 @@
 import uuid
 from datetime import timezone as dt_timezone
 
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import generics
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from .models import Incident
 from .serializers import IncidentDetailSerializer, IncidentSerializer
+from .test_generator import generate_regression_test_draft
 
 
 def _parse_iso_datetime(raw_value):
@@ -87,3 +91,20 @@ class IncidentDetailView(generics.RetrieveAPIView):
     queryset = Incident.objects.all()
     serializer_class = IncidentDetailSerializer
     permission_classes = [IsAuthenticated]
+
+
+class IncidentRegressionTestView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        incident = get_object_or_404(Incident, pk=pk)
+        draft = generate_regression_test_draft(incident)
+        return Response(
+            {
+                'filename': draft.filename,
+                'code': draft.code,
+                'assumptions': list(draft.assumptions),
+                'missing_data': list(draft.missing_data),
+                'reproducibility': draft.reproducibility,
+            }
+        )

@@ -97,3 +97,34 @@ Add a brief entry whenever you finish a milestone, debug a tricky issue, or lear
 - **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate --check` exited `0`, and all `82` `pytest` tests passed (`69` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
 - **Limitations:** No substring/full-text search or route filtering yet; timezone offsets like `+05:30` must be URL-encoded (`%2B`) by clients; still using SQLite temporarily without explicit DB indexes on filter columns.
 - **Next Step:** Plan PostgreSQL persistence (with appropriate indexes) or optional AI-assisted investigation on sanitized incident evidence.
+
+### 2026-12-19 — Milestone 11 (Stage 1): Deterministic Regression-Test Draft Generator
+- **Topic:** Pure-Python, injection-safe `pytest` draft generation from stored `Incident` records
+- **What We Implemented:**
+  - Created `incidents/test_generator.py` with `RegressionTestDraft` (`filename`, `code`, `assumptions`, `missing_data`, `reproducibility`) and `generate_regression_test_draft(incident)`.
+  - Handled static read routes (`limited_scaffold`), write methods (`POST`/`PUT`/`PATCH`/`DELETE`), parameterized routes (`<...>`), unknown/empty routes, missing request IDs, and empty evidence (`insufficient_evidence`).
+  - Excluded `exception_message` and `stack_trace` from generated code, escaped untrusted values via `repr()` and single-line comment sanitization, sanitized function/file names, emitted `pytest.skip(...)` with explicit `# TODO`s (never `status_code < 500`), and validated every draft with `ast.parse()`.
+- **What We Learned:** Treating stored incident fields as untrusted text (even when already sanitized) and preventing silent false-positive passes with `pytest.skip(...)` makes draft generation honest and safe against comment/code injection.
+- **Verification:** Added 11 focused unit tests in `incidents/tests.py` covering static GET, write methods, parameterized routes, unknown/empty routes, missing request IDs, empty evidence, quote/newline/code-injection payloads, and `ast.parse()` validity (93 total passing tests).
+- **Limitations:** Stage 1 only (no API endpoint, no React UI, no sanitized request-body/query/header metadata yet, and drafts are never auto-executed).
+- **Next Step:** Expose an authenticated read-only draft endpoint (Stage 2) and display the draft with Copy controls in the React detail view (Stage 3).
+
+### 2026-12-19 — Milestone 11 (Stage 2): Regression Test Draft API
+- **Topic:** Read-only, authenticated DRF endpoint wrapping `generate_regression_test_draft()`
+- **What We Implemented:**
+  - Added `IncidentRegressionTestView` (`APIView`, `IsAuthenticated`, `GET` only) in `incidents/views.py` and mounted it at `GET /api/incidents/<int:pk>/regression-test/` in `incidents/urls.py`.
+  - Returns `filename`, `code`, `assumptions`, `missing_data`, and `reproducibility` with `404` on missing incidents, `403` when unauthenticated, and `405` on write methods.
+- **What We Learned:** Keeping generation pure and read-only (`get_object_or_404` + `generate_regression_test_draft`) avoids DB writes, filesystem side effects, and code-execution risks while reusing existing DRF auth rules.
+- **Verification:** Added 5 focused API tests in `incidents/tests.py` covering response fields, unchanged DB state, auth enforcement, `404`, no code execution (`subprocess`/`exec`/`eval` guarded), and `405` on write methods (`98` total passing tests).
+- **Limitations:** Not yet integrated into the React detail view (Stage 3); drafts still omit uncaptured request payloads/headers/query params.
+- **Next Step:** Add a "Generate draft test" action with Copy controls and explicit review warnings in the React `IncidentDetail` component.
+
+### 2026-12-19 — Milestone 11 (Stage 3): React Regression Test Draft Integration
+- **Topic:** On-demand draft generation UI and clipboard copy inside the React incident detail view
+- **What We Implemented:**
+  - Added `fetchRegressionTestDraft(authHeader, id)` in `frontend/src/api.js`, reusing `requestJson()` and memory-only Basic Auth state.
+  - Managed draft state (`regressionDraft`, `isDraftLoading`, `draftError`) in `frontend/src/App.jsx`, guarding duplicate concurrent clicks, reusing session-expiry handling on `401`/`403`, and clearing draft state on incident change, Back navigation, and logout while preserving list filters and pagination.
+  - Added the **Regression Test Draft** section in `frontend/src/components/IncidentDetail.jsx` with an explicit **Generate Regression Test** button (never auto-run on open), loading/error states, draft-only warning, `filename`, `reproducibility` badge, `assumptions` and `missing_data` lists, selectable plain-text code block, and **Copy Code** button copying only `code`.
+- **What We Learned:** Setting `min-width: 0` on CSS Grid containers keeps wide code lines and stack traces scrolling cleanly inside `<pre>` without stretching the layout, and rendering code strictly as React text nodes avoids unsafe HTML injection.
+- **Verification:** `npm --prefix frontend run build` succeeded (`320ms`), safety grep confirmed no unsafe HTML/eval/persistent credential storage, and `git diff --check` exited `0`. No frontend test runner is configured; live end-to-end browser testing remains a manual step.
+- **Next Step:** Run both servers locally to verify the full Stage 3 workflow end to end, then review and commit Milestone 11.

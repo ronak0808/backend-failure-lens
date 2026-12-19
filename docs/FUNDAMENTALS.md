@@ -90,6 +90,7 @@ class Vendor(models.Model):
 - A **regression test** checks that a specific bug does not come back after it is fixed.
 - A **fixture** in `pytest` provides reusable, known setup state (such as a test client, authenticated user, or seeded database rows) so a test starts from predictable conditions.
 - **Why drafts aren't guaranteed reproductions:** A captured HTTP request alone doesn't know what database rows existed, how authentication was set up, or what the correct expected response should be. That's why generated tests are **drafts** with documented assumptions—developers review and run them in a controlled test environment, never automatically from the dashboard.
+- **Deterministic, safe draft generation:** `incidents/test_generator.py` builds drafts using only structured `Incident` fields (excluding `exception_message` and `stack_trace`), sanitizes identifiers, escapes untrusted text with `repr()` and control-character stripping to prevent comment/code injection, places `pytest.skip(...)` **first** before `APIClient()` and any request call (so an unreviewed draft cannot trigger side effects or new failing incidents if accidentally executed), and verifies syntax with `ast.parse()`.
 
 ## 8. AI-Assisted Debugging Limits
 - Models like Gemini can suggest likely root causes and draft explanations quickly, but they can still be wrong or miss context.

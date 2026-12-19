@@ -7,10 +7,15 @@ export default function IncidentDetail({
   isLoading,
   error,
   errorStatus,
+  regressionDraft,
+  isDraftLoading,
+  draftError,
+  onGenerateDraft,
   onBack,
   onRetry,
 }) {
   const [copyStatus, setCopyStatus] = useState('')
+  const [codeCopyStatus, setCodeCopyStatus] = useState('')
 
   async function handleCopyRequestId() {
     if (!incident?.request_id) {
@@ -22,6 +27,24 @@ export default function IncidentDetail({
       setTimeout(() => setCopyStatus(''), 2000)
     } catch {
       setCopyStatus('Copy failed')
+    }
+  }
+
+  function handleGenerateClick() {
+    setCodeCopyStatus('')
+    onGenerateDraft()
+  }
+
+  async function handleCopyCode() {
+    if (!regressionDraft?.code) {
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(regressionDraft.code)
+      setCodeCopyStatus('Copied!')
+      setTimeout(() => setCodeCopyStatus(''), 2000)
+    } catch {
+      setCodeCopyStatus('Copy failed')
     }
   }
 
@@ -121,6 +144,96 @@ export default function IncidentDetail({
               <pre className="detail-pre">{incident.stack_trace}</pre>
             ) : (
               <p className="muted">No stack trace available.</p>
+            )}
+          </div>
+
+          <div className="detail-section draft-section">
+            <div className="draft-header">
+              <div>
+                <h3>Regression Test Draft</h3>
+                <p className="muted">
+                  Generates an unexecuted pytest draft for manual review.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleGenerateClick}
+                disabled={isDraftLoading}
+              >
+                {isDraftLoading ? 'Generating...' : 'Generate Regression Test'}
+              </button>
+            </div>
+
+            {draftError && (
+              <div className="alert alert-error" role="alert">
+                <p>{draftError}</p>
+              </div>
+            )}
+
+            {regressionDraft && (
+              <div className="draft-content">
+                <div className="alert alert-warning">
+                  Draft only — complete all TODOs, verify assumptions, and remove{' '}
+                  <code>pytest.skip(...)</code> before running manually.
+                </div>
+
+                <dl className="detail-meta">
+                  <div>
+                    <dt>Filename</dt>
+                    <dd className="mono route-cell">{regressionDraft.filename}</dd>
+                  </div>
+                  <div>
+                    <dt>Reproducibility</dt>
+                    <dd>
+                      <span className="reproducibility-badge">
+                        {regressionDraft.reproducibility}
+                      </span>
+                    </dd>
+                  </div>
+                </dl>
+
+                {regressionDraft.assumptions?.length > 0 && (
+                  <div>
+                    <h4>Assumptions</h4>
+                    <ul className="draft-list">
+                      {regressionDraft.assumptions.map((item, index) => (
+                        <li key={index}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {regressionDraft.missing_data?.length > 0 && (
+                  <div>
+                    <h4>Missing Information</h4>
+                    <ul className="draft-list">
+                      {regressionDraft.missing_data.map((item, index) => (
+                        <li key={index}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div>
+                  <div className="code-header">
+                    <h4>Generated Python Draft</h4>
+                    <div className="request-id-row">
+                      {codeCopyStatus && <span className="muted">{codeCopyStatus}</span>}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        onClick={handleCopyCode}
+                      >
+                        Copy Code
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="detail-pre code-block">
+                    <code>{regressionDraft.code}</code>
+                  </pre>
+                </div>
+              </div>
             )}
           </div>
         </div>
