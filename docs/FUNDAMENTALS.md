@@ -1,0 +1,81 @@
+# Fundamentals
+
+A beginner-friendly reference for the core concepts behind **Backend Failure Lens**. This file focuses on *why* each concept matters to the MVP.
+
+## 1. HTTP Error Responses vs Unhandled Exceptions
+- Every API call has a **request** (method like `GET`/`POST`, path, query parameters, headers, optional body) and a **response** (status code, headers, body).
+- Status codes tell us the outcome:
+  - `2xx`: Success (e.g., `200 OK`, `201 Created`)
+  - `4xx`: Client error (e.g., `400 Bad Request`, `401 Unauthorized`, `404 Not Found`) — usually expected behavior, **not** captured by default in this MVP.
+  - `5xx`: Server error (e.g., `500 Internal Server Error`).
+- **HTTP error response vs unhandled exception:**
+  - An **HTTP error response** is an intentional response returned by the app or framework (for example, `400` for invalid input or `404` when a record doesn't exist).
+  - An **unhandled exception** is an unexpected Python error (like `ZeroDivisionError` or `KeyError`) that escaped normal view logic without being explicitly handled.
+- Our MVP distinguishes the two and focuses on unhandled exceptions and explicitly configured server-side failures.
+
+## 2. Django Middleware vs DRF Exception Handling
+- **Django middleware** wraps every HTTP request and response like layers of an onion. It sees the full request lifecycle, can observe outgoing responses (such as configured `5xx` statuses), and catches truly unhandled exceptions that bubble out of views.
+- **DRF exception handlers** run *inside* DRF API views before an exception becomes an HTTP response. They convert API exceptions (validation, auth, permission, not found) into structured JSON responses.
+- Because DRF turns many exceptions into HTTP responses *before* Django middleware's exception hook runs, our MVP splits responsibilities: the DRF handler observes DRF-level failures and distinguishes API errors from unexpected ones, while middleware observes unhandled Django exceptions and configured server-side responses.
+
+## 3. REST APIs with Django REST Framework (DRF)
+- DRF builds JSON APIs on top of Django using **serializers** and **views**.
+- In this MVP, DRF currently powers `sample_api` (and is planned to power the incident-management API used by the React dashboard).
+
+### `ModelSerializer`, Validation, and `serializer.save()`
+- A **`ModelSerializer`** automatically maps fields and validation rules from a Django model (`OrganisationSerializer` and `VendorSerializer` in `sample_api/serializers.py`).
+- On `POST`, calling validation checks types, required fields, non-blank strings, email format, and that `Vendor.organisation` points to an existing `Organisation` ID.
+- Marking `id` and `created_at` in `read_only_fields` ensures clients cannot override database-generated values.
+- Once data is valid, **`serializer.save()`** creates the record via the Django ORM and returns the saved model instance for serialization.
+
+### `ListCreateAPIView`
+- **`generics.ListCreateAPIView`** is a DRF generic view that handles two common operations with minimal code:
+  - `GET`: queries `queryset`, serializes multiple rows (`many=True`), and returns HTTP `200`.
+  - `POST`: validates `request.data` with `serializer_class`, calls `serializer.save()`, and returns HTTP `201` (or HTTP `400` if invalid).
+- Example from `sample_api/views.py`:
+  ```python
+  class VendorListCreateView(generics.ListCreateAPIView):
+      queryset = Vendor.objects.select_related('organisation').all()
+      serializer_class = VendorSerializer
+  ```
+
+### Common HTTP Status Codes in Our Sample API
+- **`200 OK`**: Request succeeded (`GET /api/health/`, `GET /api/organisations/`, `GET /api/vendors/`).
+- **`201 Created`**: A new record was validated and saved (`POST /api/organisations/`, `POST /api/vendors/`).
+- **`400 Bad Request`**: Input failed serializer validation (e.g., blank `name`, invalid `email`, missing or non-existent `organisation`).
+
+## 4. Django Models, ORM, and Relationships
+- A **Django model** is a Python class that represents a database table. The **ORM** (Object-Relational Mapper) lets you query and save rows in Python (e.g., `Organisation.objects.create(name='Acme Corp')`) instead of writing raw SQL.
+- Schema changes are tracked and applied through **migrations** (such as `sample_api/migrations/0001_initial.py`).
+- **Temporary vs planned DB:** Development currently uses **SQLite** (`db.sqlite3`). **PostgreSQL** remains the planned target database for the incident-persistence milestone (where `JSONB` will help store allowlisted headers and redacted payloads).
+
+### `ForeignKey`, `related_name`, and `on_delete=models.CASCADE`
+```python
+class Vendor(models.Model):
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.CASCADE,
+        related_name='vendors',
+    )
+```
+- **`ForeignKey` (one-to-many):** Links each `Vendor` row to one `Organisation` row, allowing a single organisation to have many vendors.
+- **`related_name='vendors'`:** Names the reverse lookup from parent to children—so you can read `organisation.vendors.all()` instead of the default `organisation.vendor_set.all()`.
+- **`on_delete=models.CASCADE`:** Defines what happens when a parent row is deleted. Deleting an `Organisation` automatically deletes all `Vendor` rows linked to it.
+
+## 5. Header Allowlisting and Recursive Redaction
+- **Blocklisting vs allowlisting:** A *blocklist* tries to guess every dangerous header to remove—easy to miss a custom secret header. A **header allowlist** flips that rule: only explicitly safe headers (like `Content-Type` or `User-Agent`) are kept, and everything else is dropped.
+- **Recursive redaction:** JSON request bodies can hide sensitive fields inside nested objects or lists (for example, `user.credentials.password`). Recursive redaction walks through nested dicts and lists so sensitive keys are masked (e.g., `"[REDACTED]"`) at every depth, not just the top level.
+- Combined with safe defaults (omitting cookies, restricting query params/tracebacks, never storing uploaded file contents, and applying size limits), this protects secrets before persistence or optional AI calls.
+
+## 6. Synchronous vs Asynchronous Capture
+- **Synchronous capture** records the failure *during* the same request cycle before the HTTP response finishes. It is simple and needs no extra infrastructure, which fits our MVP—but it can add modest latency, so it must fail safely and never promise zero overhead.
+- **Asynchronous capture** hands the failure data off to a background queue/worker (like Celery/Redis) so the response returns sooner. It scales better for heavy traffic but adds extra services and operational complexity, so it is deferred past the MVP.
+
+## 7. Test Fixtures and Reproducibility (`pytest`)
+- A **regression test** checks that a specific bug does not come back after it is fixed.
+- A **fixture** in `pytest` provides reusable, known setup state (such as a test client, authenticated user, or seeded database rows) so a test starts from predictable conditions.
+- **Why drafts aren't guaranteed reproductions:** A captured HTTP request alone doesn't know what database rows existed, how authentication was set up, or what the correct expected response should be. That's why generated tests are **drafts** with documented assumptions—developers review and run them in a controlled test environment, never automatically from the dashboard.
+
+## 8. AI-Assisted Debugging Limits
+- Models like Gemini can suggest likely root causes and draft explanations quickly, but they can still be wrong or miss context.
+- Only sanitized, size-limited evidence may be sent to Gemini, and every AI response must be treated as an **unverified suggestion** for developer review.
