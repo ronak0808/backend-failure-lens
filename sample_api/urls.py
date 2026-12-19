@@ -1,9 +1,11 @@
+from django.conf import settings
 from django.urls import path
 
 from .views import (
     OrganisationListCreateView,
     VendorListCreateView,
     health_check,
+    test_failure,
 )
 
 urlpatterns = [
@@ -19,3 +21,8 @@ urlpatterns = [
         name='vendor-list-create',
     ),
 ]
+
+if settings.DEBUG:
+    urlpatterns.append(
+        path('test-failure/', test_failure, name='test-failure'),
+    )

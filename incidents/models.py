@@ -1,3 +1,14 @@
 from django.db import models
 
-# Create your models here.
+
+class Incident(models.Model):
+    occurred_at = models.DateTimeField(auto_now_add=True)
+    method = models.CharField(max_length=16)
+    route = models.CharField(max_length=255, blank=True)
+    exception_type = models.CharField(max_length=255)
+
+    class Meta:
+        ordering = ['-occurred_at', '-id']
+
+    def __str__(self):
+        return f'{self.exception_type} on {self.method} {self.route}'

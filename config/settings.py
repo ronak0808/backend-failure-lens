@@ -52,6 +52,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # Placed last so process_exception runs first when a view raises an unhandled error.
+    'incidents.middleware.IncidentCaptureMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'

@@ -1,6 +1,6 @@
 # Testing Strategy
 
-> **Status:** No test suite or test runner configuration is implemented yet. `pytest` is not yet installed.
+> **Status:** `pytest` and `pytest-django` are **implemented** (`pytest.ini`), with **18 passing tests** covering `sample_api` (health, `Organisation`, `Vendor`) and Milestone 2 `incidents` middleware capture. Richer redaction, DRF exception-handler capture, AI adapter tests, generated test checks, and frontend tests remain **planned**.
 
 ## Goals
 
@@ -15,11 +15,19 @@ Keep the MVP reliable and easy to change without slowing down development. Tests
 
 | Layer | Status | Tooling (Planned) | What to Test |
 | --- | --- | --- | --- |
-| Unit tests | Planned | `pytest` | Payload redaction, error formatting, test-template generation |
-| Django / DRF integration tests | Planned | `pytest` + `pytest-django` | Middleware/exception capture, DB persistence, API endpoints |
+| Unit tests | Partial | `pytest` | Implemented: `capture_incident` missing-route fallback. Planned: payload redaction, error formatting, test-template generation |
+| Django / DRF integration tests | Partial | `pytest` + `pytest-django` | Implemented: `sample_api` CRUD/validation + `IncidentCaptureMiddleware` capture/fail-safe scenarios. Planned: PostgreSQL persistence, incident-management API, DRF exception handler |
 | AI adapter tests | Planned | `pytest` + mocks | Prompt building, response parsing, graceful fallback when Gemini fails or hits quota |
 | Generated regression test checks | Planned | Python AST / `pytest` | Confirm generated test code parses cleanly and reflects the captured method, path, and payload |
 | Frontend tests | Planned | React testing tool (TBD) | Core failure list/detail rendering and empty/error states |
+
+## Implemented Failure-Capture Scenarios (`incidents/tests.py`)
+
+- **Unhandled exception captured:** `GET /api/test-failure/?secret=do-not-store` (with `DEBUG=True` and `Client(raise_request_exception=False)`) returns HTTP `500` and saves one `Incident` with `method='GET'`, `route='api/test-failure/'` (no query string), and `exception_type='RuntimeError'`.
+- **Normal requests ignored:** `GET /api/health/` returns HTTP `200` and creates zero `Incident` records.
+- **Fail-safe capture:** Patching `incidents.middleware.capture_incident` to raise an error still returns HTTP `500`, logs the capture failure (`caplog`), and creates zero `Incident` records.
+- **Dev-only route guard:** With `DEBUG=False`, `/api/test-failure/` returns HTTP `404` and creates zero `Incident` records.
+- **Service edge case:** Calling `capture_incident()` directly when `request.resolver_match` is missing records `route='unknown'` and only the approved fields.
 
 ## Planned Guidelines
 

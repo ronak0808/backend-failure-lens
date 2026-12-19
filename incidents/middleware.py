@@ -1,0 +1,22 @@
+import logging
+
+from .services import capture_incident
+
+logger = logging.getLogger(__name__)
+
+
+class IncidentCaptureMiddleware:
+    """Capture unhandled view exceptions without altering Django's response."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_exception(self, request, exception):
+        try:
+            capture_incident(request, exception)
+        except Exception:
+            logger.exception('Failed to capture incident for unhandled exception.')
+        return None

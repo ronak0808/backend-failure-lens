@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** The **Sample API** (`sample_api` with `Organisation`, `Vendor`, and health check) and initial Django/DRF project (`config`) are **implemented** using temporary SQLite storage. Failure capture, PostgreSQL persistence, incident-management endpoints, React dashboard, Gemini integration, and regression test generation remain **planned**.
+> **Status:** The **Sample API** (`sample_api`), initial Django/DRF project (`config`), and **Milestone 2 unhandled-exception capture** (`incidents` model, service, and middleware) are **implemented** using temporary SQLite storage. DRF exception-handler capture, sanitization/redaction of richer payloads, PostgreSQL persistence, incident-management endpoints, React dashboard, Gemini integration, and regression test generation remain **planned**.
 
 ## MVP Deployment Model (Planned)
 
@@ -50,6 +50,25 @@ HTTP request
   → Model & Django ORM → SQLite (temporary)
   → JSON response (via DRF JSONRenderer)
 ```
+
+## Implemented Failure Capture (`incidents`)
+
+Milestone 2 adds minimal, fail-safe capture for **unhandled Django view exceptions** only (using temporary SQLite storage):
+
+- **Model (`incidents/models.py`):** `Incident` stores only `id`, `occurred_at`, `method`, `route` (resolved Django URL template, never raw URL/query params), and `exception_type` (class name). No exception messages, tracebacks, request bodies, query params, or headers are stored yet.
+- **Service (`incidents/services.py`):** `capture_incident(request, exception)` extracts the approved fields (falling back to `'unknown'` if `request.resolver_match` is missing) and creates the `Incident` row.
+- **Middleware (`incidents/middleware.py`):** `IncidentCaptureMiddleware` is registered last in `MIDDLEWARE` so its `process_exception()` hook runs first when a view raises an unhandled exception. It calls `capture_incident()`, catches and logs any capture error, and always returns `None` so Django preserves the original HTTP `500` response.
+- **Controlled test endpoint (`sample_api/views.py`, `sample_api/urls.py`):** `GET /api/test-failure/` is a plain Django view raising `RuntimeError`, mounted only when `settings.DEBUG` is `True`.
+- **Capture flow:**
+
+```text
+Request → View raises unhandled exception
+  → IncidentCaptureMiddleware.process_exception()
+  → capture_incident() → Incident row saved (or error caught & logged)
+  → returns None → Django produces original HTTP 500 response
+```
+
+Successful requests never call `process_exception()`, and exceptions handled internally by DRF (such as validation `400` responses) are not captured in this milestone.
 
 ## Planned Components
 

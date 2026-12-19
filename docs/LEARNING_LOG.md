@@ -32,3 +32,14 @@ Add a brief entry whenever you finish a milestone, debug a tricky issue, or lear
 - **Verification:** Django system check passed (`0` issues), `sample_api` `0001_initial` migration is applied, and all `13` `pytest` tests passed (covering health, listing, creation, validation errors, `ForeignKey` lookup, and cascade delete).
 - **Limitations:** Authentication and permissions are not implemented yet, and PostgreSQL persistence, failure capture, AI investigation, and React UI are still planned.
 - **Next Step:** Design the `incidents` model and prepare PostgreSQL persistence and failure-capture design before implementing capture logic.
+
+### 2026-12-19 — Milestone 2: Unhandled Exception Capture
+- **Topic:** Django `Incident` model, capture service, `process_exception()` middleware, and fail-safe testing
+- **What We Implemented:**
+  - Added `Incident` (`occurred_at`, `method`, `route`, `exception_type`) in `incidents/models.py` and applied `incidents/migrations/0001_initial.py` on SQLite.
+  - Added `capture_incident(request, exception)` in `incidents/services.py` and `IncidentCaptureMiddleware` in `incidents/middleware.py`, registered last in `MIDDLEWARE`.
+  - Added a `DEBUG`-only plain Django endpoint at `GET /api/test-failure/` raising `RuntimeError`.
+- **What We Learned:** Returning `None` from `process_exception()` lets Django preserve the original HTTP `500` response; using `request.resolver_match.route` avoids storing raw query strings; and Django's `Client(raise_request_exception=False)` lets tests inspect real `500` responses without pytest re-raising the view exception.
+- **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `incidents` `0001_initial` is applied, and all `18` `pytest` tests passed (`13` existing `sample_api` + `5` new `incidents`).
+- **Limitations:** Stores only minimal fields (no messages, tracebacks, bodies, query params, or headers yet), uses SQLite temporarily, and does not capture DRF-handled exceptions.
+- **Next Step:** Design sanitization/redaction rules, richer capture fields, DRF exception-handler integration, and PostgreSQL persistence.

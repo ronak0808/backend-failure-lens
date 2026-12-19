@@ -79,7 +79,13 @@ This document records key technical decisions for **Backend Failure Lens**, why 
 - **Trade-off:** Slight synchronous overhead during captured failures, in exchange for simpler architecture with no background-worker infrastructure.
 
 ### ED-013: Draft-Only Regression Tests with Manual Execution
-- **Status:** Planned
+- **Status:** Accepted (Planned)
 - **Context:** A single captured HTTP request rarely captures every prerequisite (auth, fixtures, DB state, business expectations), and executing generated code automatically is unsafe.
 - **Decision:** Treat generated `pytest` tests strictly as drafts that document assumptions about authentication, fixtures, database state, and expected behavior. Never auto-execute generated tests from the dashboard; developers review and run them in a controlled test environment.
 - **Trade-off:** Requires manual developer review before running a test, but avoids unsafe code execution and misleading "auto-passing" reproductions.
+
+### ED-014: Minimal Initial Capture Scope & Excluded Sensitive Data (Milestone 2)
+- **Status:** Accepted (Implemented)
+- **Context:** Before implementing allowlists, recursive redaction, and size limits, capturing full request/exception details would risk storing secrets or noisy data.
+- **Decision:** In Milestone 2, persist only `id`, `occurred_at`, `method`, resolved Django `route` template (never raw URL or query parameters), and `exception_type` for unhandled Django exceptions via `process_exception()`. Exclude exception messages, tracebacks, request bodies, query parameters, and headers for now. Defer DRF-handled exceptions to a later milestone.
+- **Trade-off:** Early incident rows contain limited debugging context, but zero secrets are exposed while the fail-safe capture pipeline is verified end to end.

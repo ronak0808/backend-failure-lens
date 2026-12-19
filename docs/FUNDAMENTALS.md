@@ -15,8 +15,11 @@ A beginner-friendly reference for the core concepts behind **Backend Failure Len
 
 ## 2. Django Middleware vs DRF Exception Handling
 - **Django middleware** wraps every HTTP request and response like layers of an onion. It sees the full request lifecycle, can observe outgoing responses (such as configured `5xx` statuses), and catches truly unhandled exceptions that bubble out of views.
+- **`process_exception(request, exception)`:** A Django middleware hook called *only* when a view raises an unhandled exception. Returning `None` tells Django not to swallow the error—so Django continues propagating it and still produces the original HTTP `500` response.
+- **Fail-safe capture:** Capture middleware must wrap its own persistence logic in `try/except`, log any capture error, and still return `None`. A database bug inside the capture tool must never replace the app's original error.
+- **Middleware placement:** Django calls `process_exception()` in reverse `MIDDLEWARE` order, so placing `IncidentCaptureMiddleware` last ensures it observes view exceptions first.
 - **DRF exception handlers** run *inside* DRF API views before an exception becomes an HTTP response. They convert API exceptions (validation, auth, permission, not found) into structured JSON responses.
-- Because DRF turns many exceptions into HTTP responses *before* Django middleware's exception hook runs, our MVP splits responsibilities: the DRF handler observes DRF-level failures and distinguishes API errors from unexpected ones, while middleware observes unhandled Django exceptions and configured server-side responses.
+- Because DRF turns many exceptions into HTTP responses *before* Django middleware's `process_exception()` hook runs, our MVP plans to split responsibilities: middleware observes unhandled Django exceptions (implemented), while a DRF handler will handle DRF-level failures later (planned).
 
 ## 3. REST APIs with Django REST Framework (DRF)
 - DRF builds JSON APIs on top of Django using **serializers** and **views**.

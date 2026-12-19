@@ -1,3 +1,4 @@
+from django.views.decorators.http import require_GET
 from rest_framework import generics, status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -23,3 +24,9 @@ class OrganisationListCreateView(generics.ListCreateAPIView):
 class VendorListCreateView(generics.ListCreateAPIView):
     queryset = Vendor.objects.select_related('organisation').all()
     serializer_class = VendorSerializer
+
+
+@require_GET
+def test_failure(request):
+    """Controlled GET-only endpoint for verifying unhandled exception capture."""
+    raise RuntimeError('Controlled test failure.')
