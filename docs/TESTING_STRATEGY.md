@@ -1,6 +1,6 @@
 # Testing Strategy
 
-> **Status:** `pytest` and `pytest-django` are **implemented** (`pytest.ini`), with **63 passing tests** covering `sample_api` (health, `Organisation`, `Vendor`), middleware capture, DRF `5xx` exception-handler capture, safe debugging evidence (redaction, frame-only stack traces, length limits, safe failure logging), and the read-only Incident Management API. Request-body/header redaction, PostgreSQL persistence, AI adapter tests, generated test checks, and frontend tests remain **planned**.
+> **Status:** `pytest` and `pytest-django` are **implemented** (`pytest.ini`), with **68 passing tests** covering `sample_api` (health, `Organisation`, `Vendor`), request ID correlation, middleware capture, DRF `5xx` exception-handler capture, safe debugging evidence (redaction, frame-only stack traces, length limits, safe failure logging), and the read-only Incident Management API. Request-body/header redaction, PostgreSQL persistence, AI adapter tests, generated test checks, and frontend tests remain **planned**.
 
 ## Goals
 
@@ -54,6 +54,13 @@ Keep the MVP reliable and easy to change without slowing down development. Tests
 - **Missing traceback:** `ValueError` without `__traceback__` saves `stack_trace=''` safely.
 - **Length limits:** Confirms `exception_message` caps at `2000` (with redaction before truncation) and `stack_trace` caps at `10000`.
 - **Both capture paths & API shapes:** Middleware and DRF `5xx` capture both populate `exception_message` and `stack_trace`; list stays compact (5 fields) while detail exposes the 7 approved read-only fields.
+
+## Implemented Request ID Correlation Scenarios (`incidents/tests.py`)
+
+- **Unique valid UUIDs:** Normal `GET /api/health/` responses each receive a distinct UUID v4 `X-Request-ID` header.
+- **Spoofed headers ignored:** Client-supplied `X-Request-ID` is replaced with a newly generated UUID v4.
+- **Middleware & DRF correlation:** Both middleware-captured (`GET /api/test-failure/`) and DRF-captured `5xx` incidents persist a `request_id` matching the response's `X-Request-ID` header.
+- **Backward compatibility:** Missing or invalid `request.request_id` values store `None` safely and serialize as `null` on the detail endpoint; the list endpoint stays unchanged (5 fields).
 
 ## Planned Guidelines
 

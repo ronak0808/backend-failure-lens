@@ -76,3 +76,14 @@ Add a brief entry whenever you finish a milestone, debug a tricky issue, or lear
 - **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate` reported no pending migrations, `git diff --check` exited `0`, and all `52` `pytest` tests passed (`39` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
 - **Limitations:** Regex redaction cannot catch arbitrary unstructured secrets; request bodies/headers/cookies/query params are still excluded; and SQLite is still used temporarily.
 - **Next Step:** Plan PostgreSQL persistence and optional AI-assisted investigation on sanitized, size-limited evidence.
+
+### 2026-12-19 — Milestone 7: Request ID Correlation
+- **Topic:** Server-generated UUID `X-Request-ID` middleware and incident correlation
+- **What We Implemented:**
+  - Added `RequestIDMiddleware` in `incidents/middleware.py` (placed first in `MIDDLEWARE`) to generate a fresh UUID v4 on every request, attach `request.request_id`, ignore client-supplied `X-Request-ID`, and return `X-Request-ID` on every response.
+  - Added `request_id` (`UUIDField(null=True, blank=True, editable=False)`) to `Incident` and applied `incidents/migrations/0003_incident_request_id.py`.
+  - Updated `capture_incident()` to store `request.request_id` safely (falling back to `None` if absent/invalid), kept `IncidentSerializer` (list) unchanged at 5 fields, and added `request_id` to `IncidentDetailSerializer` (8 read-only fields).
+- **What We Learned:** Placing `RequestIDMiddleware` first guarantees `request.request_id` exists before views, DRF exception handlers, and `IncidentCaptureMiddleware` run—and ensures `X-Request-ID` is attached to every response including `500` errors.
+- **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate` reported no pending migrations, and all `68` `pytest` tests passed (`55` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
+- **Limitations:** Ignores upstream trace/request IDs by design; still on temporary SQLite; and `request_id` is not yet searchable/filterable on `/api/incidents/`.
+- **Next Step:** Plan PostgreSQL persistence or basic filtering (e.g., by `request_id` / `exception_type`) and optional AI investigation.

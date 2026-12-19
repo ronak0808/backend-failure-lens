@@ -20,6 +20,7 @@ class IncidentDetailSerializer(IncidentSerializer):
     class Meta(IncidentSerializer.Meta):
         fields = [
             *IncidentSerializer.Meta.fields,
+            'request_id',
             'exception_message',
             'stack_trace',
         ]

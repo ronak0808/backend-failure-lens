@@ -1,5 +1,6 @@
 import re
 import traceback
+import uuid
 
 from .models import Incident
 
@@ -69,14 +70,29 @@ def _get_resolved_route(request):
     return 'unknown'
 
 
+def _get_request_id(request):
+    """Return a valid UUID from request.request_id, or None if unavailable."""
+    raw_id = getattr(request, 'request_id', None)
+    if not raw_id:
+        return None
+    if isinstance(raw_id, uuid.UUID):
+        return raw_id
+    try:
+        return uuid.UUID(str(raw_id))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 def capture_incident(request, exception):
     """Create a sanitized Incident record for a captured exception."""
+    request_id = _get_request_id(request)
     method = (getattr(request, 'method', '') or '')[:16]
     route = _get_resolved_route(request)[:255]
     exception_type = type(exception).__name__[:255]
     exception_message = sanitize_exception_message(exception)
     stack_trace = extract_stack_trace(exception)
     return Incident.objects.create(
+        request_id=request_id,
         method=method,
         route=route,
         exception_type=exception_type,

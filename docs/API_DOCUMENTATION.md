@@ -106,9 +106,10 @@ Creates a new vendor linked to an existing organisation. Pass the parent organis
 - **Read-only:** Only `GET` is allowed (`POST`, `PATCH`, `DELETE` return `405 Method Not Allowed`).
 - **Ordering:** Newest first (`occurred_at` descending, with `id` descending as tie-breaker).
 - **Pagination:** `PageNumberPagination` with default `page_size=20`, optional `?page_size=<n>`, and `max_page_size=100`.
+- **Response header:** Every HTTP response includes a server-generated UUID v4 `X-Request-ID` header (client-supplied `X-Request-ID` values are ignored).
 - **Exposed fields (all read-only):**
-  - List (`GET /api/incidents/`): `id`, `occurred_at`, `method`, `route`, `exception_type` (compact).
-  - Detail (`GET /api/incidents/<int:pk>/`): the 5 list fields plus `exception_message` (redacted, max `2000` chars) and `stack_trace` (frame metadata only, max `10000` chars).
+  - List (`GET /api/incidents/`): `id`, `occurred_at`, `method`, `route`, `exception_type` (compact, unchanged).
+  - Detail (`GET /api/incidents/<int:pk>/`): the 5 list fields plus `request_id` (UUID string or `null` for legacy/uncorrelated records), `exception_message` (redacted, max `2000` chars), and `stack_trace` (frame metadata only, max `10000` chars).
 
 ### `GET /api/incidents/`
 Lists captured incidents (paginated, newest first).
@@ -146,6 +147,7 @@ Retrieves a single captured incident by primary key, including sanitized debuggi
   "method": "GET",
   "route": "api/test-failure/",
   "exception_type": "RuntimeError",
+  "request_id": "550e8400-e29b-41d4-a716-446655440000",
   "exception_message": "Controlled test failure.",
   "stack_trace": "/path/to/sample_api/views.py:25 in test_failure"
 }

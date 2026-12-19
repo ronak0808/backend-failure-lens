@@ -1,5 +1,6 @@
 import importlib
 import logging
+import uuid
 
 import pytest
 from datetime import timedelta
@@ -19,6 +20,7 @@ import config.urls
 import sample_api.urls
 
 from .exception_handlers import custom_exception_handler
+from .middleware import RequestIDMiddleware
 from .models import Incident
 from .serializers import IncidentDetailSerializer, IncidentSerializer
 from .services import (
@@ -120,6 +122,7 @@ def test_capture_incident_service_handles_missing_resolver_match(rf):
 
 APPROVED_INCIDENT_FIELDS = {'id', 'occurred_at', 'method', 'route', 'exception_type'}
 APPROVED_INCIDENT_DETAIL_FIELDS = APPROVED_INCIDENT_FIELDS | {
+    'request_id',
     'exception_message',
     'stack_trace',
 }
@@ -632,3 +635,75 @@ def test_sanitize_and_extract_handle_unusual_exception_and_traceback():
 
     unusual_exc = SimpleNamespace(__traceback__=SimpleNamespace(bad='traceback'))
     assert extract_stack_trace(unusual_exc) == ''
+
+
+def test_every_request_receives_unique_valid_uuid_header(no_raise_client):
+    first = no_raise_client.get('/api/health/')
+    second = no_raise_client.get('/api/health/')
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+    first_id = uuid.UUID(first['X-Request-ID'])
+    second_id = uuid.UUID(second['X-Request-ID'])
+    assert first_id.version == 4
+    assert second_id.version == 4
+    assert first_id != second_id
+
+
+def test_client_supplied_request_id_is_not_reused(no_raise_client):
+    spoofed_id = '11111111-1111-4111-8111-111111111111'
+    response = no_raise_client.get('/api/health/', HTTP_X_REQUEST_ID=spoofed_id)
+
+    assert response.status_code == 200
+    header_id = response['X-Request-ID']
+    assert header_id != spoofed_id
+    assert uuid.UUID(header_id).version == 4
+
+
+@pytest.mark.django_db
+def test_middleware_captured_incident_stores_matching_request_id(debug_urls, no_raise_client):
+    response = no_raise_client.get('/api/test-failure/')
+
+    assert response.status_code == 500
+    header_id = response['X-Request-ID']
+    assert uuid.UUID(header_id).version == 4
+
+    incident = Incident.objects.get()
+    assert str(incident.request_id) == header_id
+
+
+@pytest.mark.django_db
+def test_drf_captured_incident_stores_matching_request_id():
+    middleware = RequestIDMiddleware(lambda req: _ServerFailureAPIView.as_view()(req))
+    factory = APIRequestFactory()
+    request = factory.get('/api/drf-500/')
+    request.resolver_match = SimpleNamespace(route='api/drf-500/')
+
+    response = middleware(request)
+
+    assert response.status_code == 500
+    header_id = response['X-Request-ID']
+    assert uuid.UUID(header_id).version == 4
+
+    incident = Incident.objects.get()
+    assert str(incident.request_id) == header_id
+
+
+@pytest.mark.django_db
+def test_existing_incident_without_request_id_remains_valid(rf, authenticated_client):
+    # Direct service call with no RequestIDMiddleware attached.
+    incident = capture_incident(rf.get('/api/no-id/'), ValueError('missing id'))
+    assert incident.request_id is None
+
+    # Invalid request_id attribute is handled safely without breaking capture.
+    bad_request = rf.get('/api/bad-id/')
+    bad_request.request_id = 'not-a-uuid'
+    bad_incident = capture_incident(bad_request, ValueError('invalid id'))
+    assert bad_incident.request_id is None
+
+    detail_response = authenticated_client.get(
+        reverse('incident-detail', kwargs={'pk': incident.id})
+    )
+    assert detail_response.status_code == 200
+    assert detail_response.json()['request_id'] is None

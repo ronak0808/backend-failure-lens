@@ -1,8 +1,23 @@
 import logging
+import uuid
 
 from .services import capture_incident
 
 logger = logging.getLogger(__name__)
+
+
+class RequestIDMiddleware:
+    """Attach a server-generated UUID to every request and X-Request-ID header."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        request_id = str(uuid.uuid4())
+        request.request_id = request_id
+        response = self.get_response(request)
+        response['X-Request-ID'] = request_id
+        return response
 
 
 class IncidentCaptureMiddleware:

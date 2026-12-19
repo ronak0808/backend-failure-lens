@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** The **Sample API** (`sample_api`), initial Django/DRF project (`config`), **middleware unhandled-exception capture**, **DRF 5xx exception-handler capture**, **safe debugging evidence** (`exception_message`, frame-only `stack_trace`), and **read-only Incident Management API** (`/api/incidents/`) are **implemented** using temporary SQLite storage. Request-body/header allowlisting, PostgreSQL persistence, AI investigation, React dashboard, and regression test generation remain **planned**.
+> **Status:** The **Sample API** (`sample_api`), initial Django/DRF project (`config`), **request ID correlation** (`RequestIDMiddleware` + `X-Request-ID`), **middleware unhandled-exception capture**, **DRF 5xx exception-handler capture**, **safe debugging evidence** (`exception_message`, frame-only `stack_trace`), and **read-only Incident Management API** (`/api/incidents/`) are **implemented** using temporary SQLite storage. Request-body/header allowlisting, PostgreSQL persistence, AI investigation, React dashboard, and regression test generation remain **planned**.
 
 ## MVP Deployment Model (Planned)
 
@@ -55,8 +55,9 @@ HTTP request
 
 Milestone 2 adds minimal, fail-safe capture for **unhandled Django view exceptions** only (using temporary SQLite storage):
 
-- **Model (`incidents/models.py`):** `Incident` stores `id`, `occurred_at`, `method`, `route` (resolved Django URL template, never raw URL/query params), `exception_type` (class name), `exception_message` (redacted `TextField`, `blank=True, default=''`, max `2000` chars), and `stack_trace` (frame metadata `TextField`, `blank=True, default=''`, max `10000` chars). No request bodies, query params, headers, cookies, source-code lines, or local variables are stored.
-- **Service (`incidents/services.py`):** `capture_incident(request, exception)` extracts approved fields (falling back to `'unknown'` if `request.resolver_match` is missing), calls `sanitize_exception_message()` (regex redaction of bearer tokens and common sensitive key/value patterns before truncation), calls `extract_stack_trace()` (`traceback.extract_tb()` formatted as `filename:lineno in function` without locals or source lines, returning `''` if no traceback exists), and saves the `Incident` row.
+- **Request ID middleware (`incidents/middleware.py`):** `RequestIDMiddleware` is registered **first** in `MIDDLEWARE`. It always generates a fresh UUID v4 (ignoring any client-supplied `X-Request-ID`), attaches it to `request.request_id`, and writes it to the response's `X-Request-ID` header—even on `500` responses.
+- **Model (`incidents/models.py`):** `Incident` stores `id`, `occurred_at`, `request_id` (`UUIDField(null=True, blank=True, editable=False)`), `method`, `route` (resolved Django URL template, never raw URL/query params), `exception_type` (class name), `exception_message` (redacted `TextField`, `blank=True, default=''`, max `2000` chars), and `stack_trace` (frame metadata `TextField`, `blank=True, default=''`, max `10000` chars). No request bodies, query params, headers, cookies, source-code lines, or local variables are stored.
+- **Service (`incidents/services.py`):** `capture_incident(request, exception)` extracts approved fields (safely returning `None` when `request.request_id` is missing/invalid, and `'unknown'` if `request.resolver_match` is missing), calls `sanitize_exception_message()` (regex redaction before truncation), calls `extract_stack_trace()` (`traceback.extract_tb()` formatted as `filename:lineno in function` without locals or source lines, returning `''` if no traceback exists), and saves the `Incident` row.
 - **Middleware (`incidents/middleware.py`):** `IncidentCaptureMiddleware` is registered last in `MIDDLEWARE` so its `process_exception()` hook runs first when a view raises an unhandled exception. It calls `capture_incident()`, catches and logs any capture error, and always returns `None` so Django preserves the original HTTP `500` response.
 - **Controlled test endpoint (`sample_api/views.py`, `sample_api/urls.py`):** `GET /api/test-failure/` is a plain Django view raising `RuntimeError`, mounted only when `settings.DEBUG` is `True`.
 - **Capture flow:**
@@ -91,7 +92,7 @@ DRF View raises exception
 
 Two read-only DRF endpoints expose stored `Incident` records to authenticated users without modifying capture behavior:
 
-- **Serializers (`incidents/serializers.py`):** `IncidentSerializer` (list) keeps responses compact with the 5 summary fields (`id`, `occurred_at`, `method`, `route`, `exception_type`). `IncidentDetailSerializer` (detail) extends it with `exception_message` and `stack_trace`. All fields are read-only.
+- **Serializers (`incidents/serializers.py`):** `IncidentSerializer` (list) keeps responses compact with the 5 summary fields (`id`, `occurred_at`, `method`, `route`, `exception_type`). `IncidentDetailSerializer` (detail) extends it with `request_id`, `exception_message`, and `stack_trace`. All fields are read-only.
 - **Pagination (`incidents/views.py`):** `IncidentPagination` (`PageNumberPagination`) defaults to `20` items per page, accepts `?page_size=`, and caps page size at `100`.
 - **Views (`incidents/views.py`):** `IncidentListView` (`ListAPIView`, ordered `-occurred_at`, `-id`, using `IncidentSerializer`) and `IncidentDetailView` (`RetrieveAPIView`, using `IncidentDetailSerializer`) both require `IsAuthenticated` using DRF's default authentication classes (`SessionAuthentication`, `BasicAuthentication`).
 - **Routes (`incidents/urls.py`, `config/urls.py`):** Mounted at `/api/incidents/` and `/api/incidents/<int:pk>/`.
