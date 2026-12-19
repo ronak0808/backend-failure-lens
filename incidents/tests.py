@@ -3,7 +3,7 @@ import logging
 import uuid
 
 import pytest
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 
 from types import SimpleNamespace
 
@@ -707,3 +707,249 @@ def test_existing_incident_without_request_id_remains_valid(rf, authenticated_cl
     )
     assert detail_response.status_code == 200
     assert detail_response.json()['request_id'] is None
+
+
+@pytest.mark.django_db
+def test_filter_incidents_by_request_id(authenticated_client):
+    target_id = uuid.uuid4()
+    other_id = uuid.uuid4()
+    target = Incident.objects.create(
+        request_id=target_id,
+        method='GET',
+        route='api/a/',
+        exception_type='RuntimeError',
+    )
+    Incident.objects.create(
+        request_id=other_id,
+        method='GET',
+        route='api/b/',
+        exception_type='RuntimeError',
+    )
+
+    response = authenticated_client.get(
+        reverse('incident-list'),
+        {'request_id': str(target_id)},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data['count'] == 1
+    assert [item['id'] for item in data['results']] == [target.id]
+    assert set(data['results'][0].keys()) == APPROVED_INCIDENT_FIELDS
+
+
+@pytest.mark.django_db
+def test_filter_incidents_by_exception_type_exact_match(authenticated_client):
+    runtime = Incident.objects.create(
+        method='GET',
+        route='api/a/',
+        exception_type='RuntimeError',
+    )
+    Incident.objects.create(
+        method='GET',
+        route='api/b/',
+        exception_type='ValueError',
+    )
+
+    exact = authenticated_client.get(
+        reverse('incident-list'),
+        {'exception_type': 'RuntimeError'},
+    )
+    wrong_case = authenticated_client.get(
+        reverse('incident-list'),
+        {'exception_type': 'runtimeerror'},
+    )
+
+    assert exact.status_code == 200
+    assert [item['id'] for item in exact.json()['results']] == [runtime.id]
+    assert wrong_case.status_code == 200
+    assert wrong_case.json()['count'] == 0
+    assert wrong_case.json()['results'] == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('query_method', ['get', 'GET', 'Get'])
+def test_filter_incidents_by_method_case_insensitive(authenticated_client, query_method):
+    get_incident = Incident.objects.create(
+        method='GET',
+        route='api/a/',
+        exception_type='RuntimeError',
+    )
+    Incident.objects.create(
+        method='POST',
+        route='api/b/',
+        exception_type='RuntimeError',
+    )
+
+    response = authenticated_client.get(
+        reverse('incident-list'),
+        {'method': query_method},
+    )
+
+    assert response.status_code == 200
+    assert [item['id'] for item in response.json()['results']] == [get_incident.id]
+
+
+@pytest.mark.django_db
+def test_filter_incidents_by_occurred_after_and_before_with_timezones(authenticated_client):
+    t1 = datetime(2026, 12, 19, 10, 0, 0, tzinfo=dt_timezone.utc)
+    t2 = datetime(2026, 12, 19, 11, 0, 0, tzinfo=dt_timezone.utc)
+    t3 = datetime(2026, 12, 19, 12, 0, 0, tzinfo=dt_timezone.utc)
+
+    first = Incident.objects.create(method='GET', route='api/1/', exception_type='RuntimeError')
+    second = Incident.objects.create(method='GET', route='api/2/', exception_type='RuntimeError')
+    third = Incident.objects.create(method='GET', route='api/3/', exception_type='RuntimeError')
+    Incident.objects.filter(pk=first.pk).update(occurred_at=t1)
+    Incident.objects.filter(pk=second.pk).update(occurred_at=t2)
+    Incident.objects.filter(pk=third.pk).update(occurred_at=t3)
+
+    # 16:30+05:30 equals 11:00Z (inclusive lower bound).
+    after_resp = authenticated_client.get(
+        reverse('incident-list'),
+        {'occurred_after': '2026-12-19T16:30:00+05:30'},
+    )
+    assert after_resp.status_code == 200
+    assert [item['id'] for item in after_resp.json()['results']] == [third.id, second.id]
+
+    # 11:00Z inclusive upper bound.
+    before_resp = authenticated_client.get(
+        reverse('incident-list'),
+        {'occurred_before': '2026-12-19T11:00:00Z'},
+    )
+    assert before_resp.status_code == 200
+    assert [item['id'] for item in before_resp.json()['results']] == [second.id, first.id]
+
+    # Naive ISO datetime is treated as UTC cleanly.
+    range_resp = authenticated_client.get(
+        reverse('incident-list'),
+        {
+            'occurred_after': '2026-12-19T10:30:00',
+            'occurred_before': '2026-12-19T11:30:00Z',
+        },
+    )
+    assert range_resp.status_code == 200
+    assert [item['id'] for item in range_resp.json()['results']] == [second.id]
+
+
+@pytest.mark.django_db
+def test_filter_incidents_combined_and_empty_results(authenticated_client):
+    target_id = uuid.uuid4()
+    ts = datetime(2026, 12, 19, 10, 0, 0, tzinfo=dt_timezone.utc)
+    match = Incident.objects.create(
+        request_id=target_id,
+        method='POST',
+        route='api/match/',
+        exception_type='KeyError',
+    )
+    wrong_method = Incident.objects.create(
+        request_id=uuid.uuid4(),
+        method='GET',
+        route='api/wrong-method/',
+        exception_type='KeyError',
+    )
+    Incident.objects.filter(pk__in=[match.pk, wrong_method.pk]).update(occurred_at=ts)
+
+    combined = authenticated_client.get(
+        reverse('incident-list'),
+        {
+            'request_id': str(target_id),
+            'exception_type': 'KeyError',
+            'method': 'post',
+            'occurred_after': '2026-12-19T09:59:00Z',
+            'occurred_before': '2026-12-19T10:01:00Z',
+        },
+    )
+    assert combined.status_code == 200
+    assert [item['id'] for item in combined.json()['results']] == [match.id]
+
+    empty = authenticated_client.get(
+        reverse('incident-list'),
+        {'exception_type': 'KeyError', 'method': 'DELETE'},
+    )
+    assert empty.status_code == 200
+    assert empty.json()['count'] == 0
+    assert empty.json()['results'] == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ('params', 'expected_error_keys'),
+    [
+        ({'request_id': 'not-a-uuid'}, {'request_id'}),
+        ({'occurred_after': 'not-a-datetime'}, {'occurred_after'}),
+        ({'occurred_after': '2026-12-19'}, {'occurred_after'}),
+        ({'occurred_before': '2026-99-99T00:00:00Z'}, {'occurred_before'}),
+        (
+            {'request_id': 'bad-id', 'occurred_after': 'bad-dt', 'occurred_before': 'bad-dt'},
+            {'request_id', 'occurred_after', 'occurred_before'},
+        ),
+    ],
+)
+def test_filter_incidents_invalid_params_return_400(
+    authenticated_client,
+    params,
+    expected_error_keys,
+):
+    response = authenticated_client.get(reverse('incident-list'), params)
+
+    assert response.status_code == 400
+    assert expected_error_keys <= set(response.json().keys())
+    assert Incident.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_filter_incidents_preserves_ordering_and_pagination(authenticated_client):
+    now = timezone.now()
+    matching = Incident.objects.bulk_create(
+        [
+            Incident(
+                method='POST',
+                route=f'api/match-{index}/',
+                exception_type='RuntimeError',
+            )
+            for index in range(25)
+        ]
+    )
+    Incident.objects.bulk_create(
+        [
+            Incident(
+                method='GET',
+                route=f'api/other-{index}/',
+                exception_type='ValueError',
+            )
+            for index in range(5)
+        ]
+    )
+    for idx, incident in enumerate(matching):
+        Incident.objects.filter(pk=incident.pk).update(
+            occurred_at=now + timedelta(seconds=idx)
+        )
+
+    page_one = authenticated_client.get(
+        reverse('incident-list'),
+        {'method': 'post', 'exception_type': 'RuntimeError'},
+    )
+    assert page_one.status_code == 200
+    body_one = page_one.json()
+    assert body_one['count'] == 25
+    assert len(body_one['results']) == 20
+    assert body_one['next'] is not None
+    assert body_one['results'][0]['id'] == matching[-1].id
+
+    page_two = authenticated_client.get(
+        reverse('incident-list'),
+        {'method': 'post', 'exception_type': 'RuntimeError', 'page': 2},
+    )
+    assert page_two.status_code == 200
+    body_two = page_two.json()
+    assert body_two['count'] == 25
+    assert len(body_two['results']) == 5
+    assert body_two['next'] is None
+    assert body_two['results'][-1]['id'] == matching[0].id
+
+
+@pytest.mark.django_db
+def test_filter_incidents_still_requires_authentication(api_client):
+    response = api_client.get(reverse('incident-list'), {'method': 'GET'})
+
+    assert response.status_code == 403

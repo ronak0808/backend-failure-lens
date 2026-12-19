@@ -117,6 +117,13 @@ Lists captured incidents (paginated, newest first).
 - **Query parameters:**
   - `page` (optional, integer, default `1`)
   - `page_size` (optional, integer, default `20`, max `100`)
+  - `request_id` (optional, UUID, exact match)
+  - `exception_type` (optional, string, exact case-sensitive match)
+  - `method` (optional, string, exact case-insensitive match, e.g. `get` or `POST`)
+  - `occurred_after` (optional, ISO 8601 datetime, inclusive `>=`; URL-encode `+` as `%2B` for timezone offsets)
+  - `occurred_before` (optional, ISO 8601 datetime, inclusive `<=`; URL-encode `+` as `%2B` for timezone offsets)
+- **Filter behavior:** Filters combine with AND logic while preserving newest-first ordering and pagination. Naive datetimes are treated as UTC; timezone-aware datetimes compare by UTC instant. Empty parameter values are ignored.
+- **Validation error (`400 Bad Request`):** Returned with field-keyed JSON messages for invalid UUID or ISO 8601 datetime values (including date-only strings or impossible dates like `2026-99-99T00:00:00Z`), e.g. `{"request_id": ["Must be a valid UUID."]}`.
 - **Success response (`200 OK`):**
 ```json
 {

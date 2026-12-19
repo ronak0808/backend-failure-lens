@@ -94,7 +94,7 @@ Two read-only DRF endpoints expose stored `Incident` records to authenticated us
 
 - **Serializers (`incidents/serializers.py`):** `IncidentSerializer` (list) keeps responses compact with the 5 summary fields (`id`, `occurred_at`, `method`, `route`, `exception_type`). `IncidentDetailSerializer` (detail) extends it with `request_id`, `exception_message`, and `stack_trace`. All fields are read-only.
 - **Pagination (`incidents/views.py`):** `IncidentPagination` (`PageNumberPagination`) defaults to `20` items per page, accepts `?page_size=`, and caps page size at `100`.
-- **Views (`incidents/views.py`):** `IncidentListView` (`ListAPIView`, ordered `-occurred_at`, `-id`, using `IncidentSerializer`) and `IncidentDetailView` (`RetrieveAPIView`, using `IncidentDetailSerializer`) both require `IsAuthenticated` using DRF's default authentication classes (`SessionAuthentication`, `BasicAuthentication`).
+- **Views (`incidents/views.py`):** `IncidentListView` (`ListAPIView`, ordered `-occurred_at`, `-id`, using `IncidentSerializer` with validated optional ORM filtering in `get_queryset()` for `request_id`, `exception_type`, `method`, `occurred_after`, and `occurred_before`) and `IncidentDetailView` (`RetrieveAPIView`, using `IncidentDetailSerializer`) both require `IsAuthenticated` using DRF's default authentication classes (`SessionAuthentication`, `BasicAuthentication`).
 - **Routes (`incidents/urls.py`, `config/urls.py`):** Mounted at `/api/incidents/` and `/api/incidents/<int:pk>/`.
 
 ## Planned Components

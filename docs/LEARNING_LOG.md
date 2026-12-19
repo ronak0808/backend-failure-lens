@@ -87,3 +87,13 @@ Add a brief entry whenever you finish a milestone, debug a tricky issue, or lear
 - **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate` reported no pending migrations, and all `68` `pytest` tests passed (`55` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
 - **Limitations:** Ignores upstream trace/request IDs by design; still on temporary SQLite; and `request_id` is not yet searchable/filterable on `/api/incidents/`.
 - **Next Step:** Plan PostgreSQL persistence or basic filtering (e.g., by `request_id` / `exception_type`) and optional AI investigation.
+
+### 2026-12-19 — Milestone 8: Incident Filtering
+- **Topic:** Validated Django ORM query-parameter filtering on `GET /api/incidents/` without extra dependencies
+- **What We Implemented:**
+  - Extended `IncidentListView.get_queryset()` in `incidents/views.py` with optional, combinable filters: `request_id` (exact UUID), `exception_type` (exact match), `method` (case-insensitive exact match), `occurred_after` (`>=` ISO 8601 datetime), and `occurred_before` (`<=` ISO 8601 datetime).
+  - Validated UUIDs and ISO 8601 datetimes up front, returning field-keyed DRF `400` errors without creating incidents.
+- **What We Learned:** In Python 3.13 / Django 6.1.4, `parse_datetime()` accepts date-only strings (via `datetime.fromisoformat`) and raises `ValueError` for impossible dates like `2026-99-99T00:00:00Z`. Requiring a time separator and catching `ValueError` prevents invalid filter inputs from turning into HTTP `500` errors.
+- **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate --check` exited `0`, and all `82` `pytest` tests passed (`69` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
+- **Limitations:** No substring/full-text search or route filtering yet; timezone offsets like `+05:30` must be URL-encoded (`%2B`) by clients; still using SQLite temporarily without explicit DB indexes on filter columns.
+- **Next Step:** Plan PostgreSQL persistence (with appropriate indexes) or optional AI-assisted investigation on sanitized incident evidence.

@@ -1,6 +1,6 @@
 # Testing Strategy
 
-> **Status:** `pytest` and `pytest-django` are **implemented** (`pytest.ini`), with **68 passing tests** covering `sample_api` (health, `Organisation`, `Vendor`), request ID correlation, middleware capture, DRF `5xx` exception-handler capture, safe debugging evidence (redaction, frame-only stack traces, length limits, safe failure logging), and the read-only Incident Management API. Request-body/header redaction, PostgreSQL persistence, AI adapter tests, generated test checks, and frontend tests remain **planned**.
+> **Status:** `pytest` and `pytest-django` are **implemented** (`pytest.ini`), with **82 passing tests** covering `sample_api` (health, `Organisation`, `Vendor`), request ID correlation, middleware capture, DRF `5xx` exception-handler capture, safe debugging evidence (redaction, frame-only stack traces, length limits, safe failure logging), and the read-only Incident Management API (including filtering). Request-body/header redaction, PostgreSQL persistence, AI adapter tests, generated test checks, and frontend tests remain **planned**.
 
 ## Goals
 
@@ -61,6 +61,13 @@ Keep the MVP reliable and easy to change without slowing down development. Tests
 - **Spoofed headers ignored:** Client-supplied `X-Request-ID` is replaced with a newly generated UUID v4.
 - **Middleware & DRF correlation:** Both middleware-captured (`GET /api/test-failure/`) and DRF-captured `5xx` incidents persist a `request_id` matching the response's `X-Request-ID` header.
 - **Backward compatibility:** Missing or invalid `request.request_id` values store `None` safely and serialize as `null` on the detail endpoint; the list endpoint stays unchanged (5 fields).
+
+## Implemented Incident Filtering Scenarios (`incidents/tests.py`)
+
+- **Single filters:** Exact `request_id` UUID match, case-sensitive exact `exception_type` match, case-insensitive `method` match (`get`/`GET`/`Get`), and inclusive `occurred_after`/`occurred_before` ISO 8601 bounds (including `+05:30` offsets and naive UTC strings).
+- **Combined & empty results:** Combines all 5 filters with AND logic and confirms non-matching filters return `count=0, results=[]`.
+- **Validation errors (`400`):** Invalid UUID, malformed datetime, date-only string, impossible calendar date (`2026-99-99T00:00:00Z`), and multiple invalid params together return field-keyed `400` errors with zero `Incident` rows created.
+- **Auth, ordering & pagination:** Filtered lists still require authentication (`403` when anonymous) and preserve newest-first ordering and pagination across 25 matching + 5 non-matching rows.
 
 ## Planned Guidelines
 
