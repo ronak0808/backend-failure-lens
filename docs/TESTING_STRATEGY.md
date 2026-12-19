@@ -1,6 +1,6 @@
 # Testing Strategy
 
-> **Status:** `pytest` and `pytest-django` are **implemented** (`pytest.ini`), with **34 passing tests** covering `sample_api` (health, `Organisation`, `Vendor`), middleware capture, DRF `5xx` exception-handler capture, and the read-only Incident Management API. Richer redaction, PostgreSQL persistence, AI adapter tests, generated test checks, and frontend tests remain **planned**.
+> **Status:** `pytest` and `pytest-django` are **implemented** (`pytest.ini`), with **52 passing tests** covering `sample_api` (health, `Organisation`, `Vendor`), middleware capture, DRF `5xx` exception-handler capture, safe debugging evidence (redaction, frame-only stack traces, length limits), and the read-only Incident Management API. Request-body/header redaction, PostgreSQL persistence, AI adapter tests, generated test checks, and frontend tests remain **planned**.
 
 ## Goals
 
@@ -15,7 +15,7 @@ Keep the MVP reliable and easy to change without slowing down development. Tests
 
 | Layer | Status | Tooling (Planned) | What to Test |
 | --- | --- | --- | --- |
-| Unit tests | Partial | `pytest` | Implemented: `capture_incident` missing-route fallback. Planned: payload redaction, error formatting, test-template generation |
+| Unit tests | Partial | `pytest` | Implemented: `capture_incident` missing-route & no-traceback fallbacks, message redaction, frame-only stack trace extraction, length limits. Planned: request-payload redaction, test-template generation |
 | Django / DRF integration tests | Partial | `pytest` + `pytest-django` | Implemented: `sample_api` CRUD/validation, `IncidentCaptureMiddleware` capture/fail-safe scenarios, DRF `EXCEPTION_HANDLER` 5xx/4xx/unhandled/fail-safe scenarios, and read-only `/api/incidents/` auth/ordering/pagination/404/field-exposure tests. Planned: PostgreSQL persistence |
 | AI adapter tests | Planned | `pytest` + mocks | Prompt building, response parsing, graceful fallback when Gemini fails or hits quota |
 | Generated regression test checks | Planned | Python AST / `pytest` | Confirm generated test code parses cleanly and reflects the captured method, path, and payload |
@@ -44,6 +44,14 @@ Keep the MVP reliable and easy to change without slowing down development. Tests
 - **4xx ignored:** Real `400` validation errors (`POST /api/organisations/`) and `404` responses (`GET /api/incidents/999999/`) create zero `Incident` records.
 - **No duplicate on unhandled errors:** `custom_exception_handler` returns `None` without capturing for `RuntimeError`, while middleware captures `/api/test-failure/` exactly once.
 - **Fail-safe persistence:** Patching `incidents.exception_handlers.capture_incident` to raise preserves the original DRF `500` response, logs the error, and creates zero `Incident` records.
+
+## Implemented Debugging-Evidence Scenarios (`incidents/tests.py`)
+
+- **Message redaction:** 12 parametrized cases covering `password`, `token`, `access_token`, `secret`, `api_key`, `x-api-key`, `api key`, `Authorization` (`Bearer`, `Basic`, raw `=`), and standalone `Bearer` tokens.
+- **Frame-only stack trace:** Confirms `filename:lineno in function` is stored and neither local variable names/values nor source lines appear.
+- **Missing traceback:** `ValueError` without `__traceback__` saves `stack_trace=''` safely.
+- **Length limits:** Confirms `exception_message` caps at `2000` (with redaction before truncation) and `stack_trace` caps at `10000`.
+- **Both capture paths & API shapes:** Middleware and DRF `5xx` capture both populate `exception_message` and `stack_trace`; list stays compact (5 fields) while detail exposes the 7 approved read-only fields.
 
 ## Planned Guidelines
 

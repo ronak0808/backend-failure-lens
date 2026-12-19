@@ -65,3 +65,14 @@ Add a brief entry whenever you finish a milestone, debug a tricky issue, or lear
 - **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate --check` exited `0`, and all `34` `pytest` tests passed (`21` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
 - **Limitations:** Still stores only the 5 minimal `Incident` fields on temporary SQLite; does not capture non-exception `5xx` responses returned directly by views.
 - **Next Step:** Design PostgreSQL persistence and richer sanitized capture fields (header allowlist, recursive redaction, size limits).
+
+### 2026-12-19 — Milestone 5: Safe Debugging Evidence
+- **Topic:** Exception message redaction, frame-only stack trace extraction, schema migration, and compact-list vs enriched-detail serializers
+- **What We Implemented:**
+  - Extended `Incident` with `exception_message` and `stack_trace` (`TextField(blank=True, default='')`) and applied `incidents/migrations/0002_incident_exception_message_incident_stack_trace.py`.
+  - Updated `capture_incident()` in `incidents/services.py` with `sanitize_exception_message()` (bearer tokens + common sensitive key/value patterns redacted before `2000`-char cap) and `extract_stack_trace()` (`traceback.extract_tb()` formatted as `filename:lineno in function`, no source or locals, `10000`-char cap, `''` if no traceback).
+  - Kept `GET /api/incidents/` compact via `IncidentSerializer` (5 fields) and switched `GET /api/incidents/<int:pk>/` to `IncidentDetailSerializer` (7 read-only fields).
+- **What We Learned:** Redacting *before* truncating avoids leaking fragments of secrets near the length boundary; formatting `traceback.extract_tb()` frames explicitly prevents accidentally storing source lines or locals; and keeping list serializers compact protects API payload size.
+- **Verification:** `manage.py check` passed (`0` issues), `makemigrations --check --dry-run` reported no changes, `migrate` reported no pending migrations, `git diff --check` exited `0`, and all `52` `pytest` tests passed (`39` in `incidents/tests.py`, `13` in `sample_api/tests.py`).
+- **Limitations:** Regex redaction cannot catch arbitrary unstructured secrets; request bodies/headers/cookies/query params are still excluded; and SQLite is still used temporarily.
+- **Next Step:** Plan PostgreSQL persistence and optional AI-assisted investigation on sanitized, size-limited evidence.

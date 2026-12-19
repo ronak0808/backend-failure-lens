@@ -20,8 +20,14 @@ import sample_api.urls
 
 from .exception_handlers import custom_exception_handler
 from .models import Incident
-from .serializers import IncidentSerializer
-from .services import capture_incident
+from .serializers import IncidentDetailSerializer, IncidentSerializer
+from .services import (
+    MAX_EXCEPTION_MESSAGE_LENGTH,
+    MAX_STACK_TRACE_LENGTH,
+    capture_incident,
+    extract_stack_trace,
+    sanitize_exception_message,
+)
 
 
 def _reload_urls():
@@ -113,6 +119,10 @@ def test_capture_incident_service_handles_missing_resolver_match(rf):
 
 
 APPROVED_INCIDENT_FIELDS = {'id', 'occurred_at', 'method', 'route', 'exception_type'}
+APPROVED_INCIDENT_DETAIL_FIELDS = APPROVED_INCIDENT_FIELDS | {
+    'exception_message',
+    'stack_trace',
+}
 
 
 @pytest.fixture
@@ -156,6 +166,8 @@ def test_authenticated_user_can_retrieve_incident(authenticated_client):
         method='POST',
         route='api/vendors/',
         exception_type='KeyError',
+        exception_message='Missing key',
+        stack_trace='/app/views.py:12 in post',
     )
 
     response = authenticated_client.get(
@@ -164,11 +176,13 @@ def test_authenticated_user_can_retrieve_incident(authenticated_client):
 
     assert response.status_code == 200
     data = response.json()
-    assert set(data.keys()) == APPROVED_INCIDENT_FIELDS
+    assert set(data.keys()) == APPROVED_INCIDENT_DETAIL_FIELDS
     assert data['id'] == incident.id
     assert data['method'] == 'POST'
     assert data['route'] == 'api/vendors/'
     assert data['exception_type'] == 'KeyError'
+    assert data['exception_message'] == 'Missing key'
+    assert data['stack_trace'] == '/app/views.py:12 in post'
 
 
 @pytest.mark.django_db
@@ -402,4 +416,142 @@ def test_unhandled_exception_captured_once_by_middleware(debug_urls, no_raise_cl
 
     assert response.status_code == 500
     assert Incident.objects.count() == 1
-    assert Incident.objects.get().exception_type == 'RuntimeError'
+    incident = Incident.objects.get()
+    assert incident.exception_type == 'RuntimeError'
+    assert incident.exception_message == 'Controlled test failure.'
+    assert 'in test_failure' in incident.stack_trace
+    assert 'raise RuntimeError' not in incident.stack_trace
+
+
+@pytest.mark.django_db
+def test_drf_5xx_populates_exception_message_and_stack_trace():
+    factory = APIRequestFactory()
+    request = factory.get('/api/drf-500/')
+    request.resolver_match = SimpleNamespace(route='api/drf-500/')
+
+    response = _ServerFailureAPIView.as_view()(request)
+
+    assert response.status_code == 500
+    incident = Incident.objects.get()
+    assert incident.exception_message == 'Internal failure'
+    assert 'in get' in incident.stack_trace
+    assert 'raise APIException' not in incident.stack_trace
+
+
+@pytest.mark.parametrize(
+    ('raw_message', 'forbidden_value', 'expected_substring'),
+    [
+        ('Login failed for password=supersecret', 'supersecret', 'password=[REDACTED]'),
+        ('Invalid {"password": "my secret pass"}', 'my secret pass', '"password": "[REDACTED]"'),
+        ("token='tok_12345' rejected", 'tok_12345', "token='[REDACTED]'"),
+        ('access_token=abc_def_ghi expired', 'abc_def_ghi', 'access_token=[REDACTED]'),
+        ('secret=topsecret&user=alice', 'topsecret', 'secret=[REDACTED]&user=alice'),
+        ('api_key=sk_live_12345 denied', 'sk_live_12345', 'api_key=[REDACTED]'),
+        ('x-api-key: key-98765 invalid', 'key-98765', 'x-api-key: [REDACTED]'),
+        ('api key: key-54321 invalid', 'key-54321', 'api key: [REDACTED]'),
+        (
+            'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig',
+            'eyJhbGciOiJIUzI1NiJ9',
+            'Authorization: Bearer [REDACTED]',
+        ),
+        ('Authorization: Basic dXNlcjpwYXNz', 'dXNlcjpwYXNz', 'Authorization: Basic [REDACTED]'),
+        ('authorization=raw_header_secret', 'raw_header_secret', 'authorization=[REDACTED]'),
+        ('Failed with Bearer standalone.jwt.token', 'standalone.jwt.token', 'Bearer [REDACTED]'),
+    ],
+)
+def test_sanitize_exception_message_redacts_sensitive_values(
+    raw_message,
+    forbidden_value,
+    expected_substring,
+):
+    sanitized = sanitize_exception_message(RuntimeError(raw_message))
+
+    assert forbidden_value not in sanitized
+    assert expected_substring in sanitized
+
+
+def test_extract_stack_trace_excludes_locals_and_source_lines():
+    def inner_failing_function():
+        local_secret_value = 'do-not-expose-local'
+        raise RuntimeError(f'boom')
+
+    try:
+        inner_failing_function()
+    except RuntimeError as exc:
+        trace = extract_stack_trace(exc)
+
+    assert 'tests.py:' in trace
+    assert 'in inner_failing_function' in trace
+    assert 'do-not-expose-local' not in trace
+    assert 'local_secret_value' not in trace
+    assert 'raise RuntimeError' not in trace
+
+
+@pytest.mark.django_db
+def test_capture_incident_handles_exception_without_traceback(rf):
+    request = rf.get('/api/no-tb/')
+    exc = ValueError('Exception without traceback')
+
+    incident = capture_incident(request, exc)
+
+    assert incident.exception_type == 'ValueError'
+    assert incident.exception_message == 'Exception without traceback'
+    assert incident.stack_trace == ''
+
+
+def test_exception_message_and_stack_trace_length_limits():
+    long_message = 'x' * (MAX_EXCEPTION_MESSAGE_LENGTH + 500)
+    sanitized = sanitize_exception_message(RuntimeError(long_message))
+    assert len(sanitized) == MAX_EXCEPTION_MESSAGE_LENGTH
+
+    secret_at_boundary = ('a' * (MAX_EXCEPTION_MESSAGE_LENGTH - 12)) + 'password=boundarysecret'
+    boundary_sanitized = sanitize_exception_message(RuntimeError(secret_at_boundary))
+    assert len(boundary_sanitized) == MAX_EXCEPTION_MESSAGE_LENGTH
+    assert 'boundarysecret' not in boundary_sanitized
+
+    def recurse(depth):
+        if depth == 0:
+            raise RuntimeError('deep')
+        return recurse(depth - 1)
+
+    try:
+        recurse(300)
+    except RuntimeError as exc:
+        trace = extract_stack_trace(exc)
+
+    assert len(trace) <= MAX_STACK_TRACE_LENGTH
+    assert trace.count('in recurse') > 1
+
+
+def test_incident_detail_serializer_fields_are_read_only():
+    serializer = IncidentDetailSerializer()
+
+    assert set(serializer.fields.keys()) == APPROVED_INCIDENT_DETAIL_FIELDS
+    assert all(field.read_only for field in serializer.fields.values())
+
+
+@pytest.mark.django_db
+def test_incident_list_remains_compact_while_detail_includes_evidence(
+    authenticated_client,
+):
+    incident = Incident.objects.create(
+        method='GET',
+        route='api/test-failure/',
+        exception_type='RuntimeError',
+        exception_message='Redacted detail message',
+        stack_trace='/app/sample_api/views.py:25 in test_failure',
+    )
+
+    list_response = authenticated_client.get(reverse('incident-list'))
+    detail_response = authenticated_client.get(
+        reverse('incident-detail', kwargs={'pk': incident.id})
+    )
+
+    assert list_response.status_code == 200
+    assert set(list_response.json()['results'][0].keys()) == APPROVED_INCIDENT_FIELDS
+
+    assert detail_response.status_code == 200
+    detail_data = detail_response.json()
+    assert set(detail_data.keys()) == APPROVED_INCIDENT_DETAIL_FIELDS
+    assert detail_data['exception_message'] == 'Redacted detail message'
+    assert detail_data['stack_trace'] == '/app/sample_api/views.py:25 in test_failure'

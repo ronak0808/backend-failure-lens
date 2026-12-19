@@ -14,3 +14,13 @@ class IncidentSerializer(serializers.ModelSerializer):
             'exception_type',
         ]
         read_only_fields = fields
+
+
+class IncidentDetailSerializer(IncidentSerializer):
+    class Meta(IncidentSerializer.Meta):
+        fields = [
+            *IncidentSerializer.Meta.fields,
+            'exception_message',
+            'stack_trace',
+        ]
+        read_only_fields = fields

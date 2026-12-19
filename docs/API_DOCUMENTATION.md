@@ -106,7 +106,9 @@ Creates a new vendor linked to an existing organisation. Pass the parent organis
 - **Read-only:** Only `GET` is allowed (`POST`, `PATCH`, `DELETE` return `405 Method Not Allowed`).
 - **Ordering:** Newest first (`occurred_at` descending, with `id` descending as tie-breaker).
 - **Pagination:** `PageNumberPagination` with default `page_size=20`, optional `?page_size=<n>`, and `max_page_size=100`.
-- **Exposed fields (all read-only):** `id`, `occurred_at`, `method`, `route`, `exception_type`.
+- **Exposed fields (all read-only):**
+  - List (`GET /api/incidents/`): `id`, `occurred_at`, `method`, `route`, `exception_type` (compact).
+  - Detail (`GET /api/incidents/<int:pk>/`): the 5 list fields plus `exception_message` (redacted, max `2000` chars) and `stack_trace` (frame metadata only, max `10000` chars).
 
 ### `GET /api/incidents/`
 Lists captured incidents (paginated, newest first).
@@ -134,7 +136,7 @@ Lists captured incidents (paginated, newest first).
 - **Unauthenticated response (`403 Forbidden`):** DRF permission denial JSON.
 
 ### `GET /api/incidents/<int:pk>/`
-Retrieves a single captured incident by primary key.
+Retrieves a single captured incident by primary key, including sanitized debugging evidence.
 
 - **Success response (`200 OK`):**
 ```json
@@ -143,7 +145,9 @@ Retrieves a single captured incident by primary key.
   "occurred_at": "2026-12-19T05:20:00Z",
   "method": "GET",
   "route": "api/test-failure/",
-  "exception_type": "RuntimeError"
+  "exception_type": "RuntimeError",
+  "exception_message": "Controlled test failure.",
+  "stack_trace": "/path/to/sample_api/views.py:25 in test_failure"
 }
 ```
 - **Not found (`404 Not Found`):** returned when no incident matches `<pk>`.

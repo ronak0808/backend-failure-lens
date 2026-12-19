@@ -3,7 +3,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 
 from .models import Incident
-from .serializers import IncidentSerializer
+from .serializers import IncidentDetailSerializer, IncidentSerializer
 
 
 class IncidentPagination(PageNumberPagination):
@@ -21,5 +21,5 @@ class IncidentListView(generics.ListAPIView):
 
 class IncidentDetailView(generics.RetrieveAPIView):
     queryset = Incident.objects.all()
-    serializer_class = IncidentSerializer
+    serializer_class = IncidentDetailSerializer
     permission_classes = [IsAuthenticated]

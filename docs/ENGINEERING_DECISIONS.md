@@ -85,7 +85,13 @@ This document records key technical decisions for **Backend Failure Lens**, why 
 - **Trade-off:** Requires manual developer review before running a test, but avoids unsafe code execution and misleading "auto-passing" reproductions.
 
 ### ED-014: Minimal Initial Capture Scope & Excluded Sensitive Data (Milestone 2)
-- **Status:** Accepted (Implemented)
+- **Status:** Accepted (Superseded in part by ED-015)
 - **Context:** Before implementing allowlists, recursive redaction, and size limits, capturing full request/exception details would risk storing secrets or noisy data.
 - **Decision:** In Milestone 2, persist only `id`, `occurred_at`, `method`, resolved Django `route` template (never raw URL or query parameters), and `exception_type` for unhandled Django exceptions via `process_exception()`. Exclude exception messages, tracebacks, request bodies, query parameters, and headers for now. Defer DRF-handled exceptions to a later milestone.
 - **Trade-off:** Early incident rows contain limited debugging context, but zero secrets are exposed while the fail-safe capture pipeline is verified end to end.
+
+### ED-015: Safe Debugging Evidence — Redacted Messages & Frame-Only Stack Traces (Milestone 5)
+- **Status:** Accepted (Implemented)
+- **Context:** The 5-field `Incident` record proved capture safely, but developers need exception messages and stack locations to diagnose failures without leaking secrets or bloating list payloads.
+- **Decision:** Add `exception_message` (redacted before truncation to `2000` chars) and `stack_trace` (formatted via `traceback.extract_tb()` as `filename:lineno in function`, capped at `10000` chars, no source lines or local variables) to `Incident` with `blank=True, default=''`. Keep `GET /api/incidents/` compact (5 fields) and expose the 2 new fields only on `GET /api/incidents/<int:pk>/`. Continue excluding request bodies, headers, cookies, and query parameters.
+- **Trade-off:** Regex redaction catches common bearer-token and key/value formats (`password`, `token`, `secret`, `api_key`, `authorization`), but cannot guarantee catching arbitrary unstructured secrets inside free-form exception text. Omitting source lines and locals trades some debugging convenience for stronger privacy.

@@ -54,6 +54,7 @@ A beginner-friendly reference for the core concepts behind **Backend Failure Len
 - **`ListAPIView` & `RetrieveAPIView`:** DRF generic views that only expose `GET` (list or single record). Using them enforces read-only endpoints without adding write/delete handlers.
 - **`permission_classes = [IsAuthenticated]`:** Blocks anonymous requests from reading incident records while keeping `sample_api` unchanged. Because `config/settings.py` leaves `DEFAULT_AUTHENTICATION_CLASSES` at DRF's default, `SessionAuthentication` and `BasicAuthentication` are active automatically.
 - **`PageNumberPagination`:** Splits long list responses into predictable pages (`count`, `next`, `previous`, `results`) so a single request never returns unbounded rows. Our `IncidentPagination` uses `page_size = 20` and `max_page_size = 100`.
+- **Compact list vs enriched detail serializers:** List endpoints return lightweight summaries (`IncidentSerializer`: 5 fields) so browsing stays fast and small; detail endpoints return heavier debugging fields (`IncidentDetailSerializer`: adds `exception_message` and `stack_trace`).
 
 ## 4. Django Models, ORM, and Relationships
 - A **Django model** is a Python class that represents a database table. The **ORM** (Object-Relational Mapper) lets you query and save rows in Python (e.g., `Organisation.objects.create(name='Acme Corp')`) instead of writing raw SQL.
@@ -77,6 +78,7 @@ class Vendor(models.Model):
 - **Blocklisting vs allowlisting:** A *blocklist* tries to guess every dangerous header to remove—easy to miss a custom secret header. A **header allowlist** flips that rule: only explicitly safe headers (like `Content-Type` or `User-Agent`) are kept, and everything else is dropped.
 - **Recursive redaction:** JSON request bodies can hide sensitive fields inside nested objects or lists (for example, `user.credentials.password`). Recursive redaction walks through nested dicts and lists so sensitive keys are masked (e.g., `"[REDACTED]"`) at every depth, not just the top level.
 - Combined with safe defaults (omitting cookies, restricting query params/tracebacks, never storing uploaded file contents, and applying size limits), this protects secrets before persistence or optional AI calls.
+- **Frame-only tracebacks:** `traceback.extract_tb()` gives `filename`, `lineno`, and function `name` for each stack frame without capturing local variables or source-code lines—reducing accidental secret leakage while keeping stack location useful. Redacting messages *before* truncating prevents exposing half of a secret at the length cutoff.
 
 ## 6. Synchronous vs Asynchronous Capture
 - **Synchronous capture** records the failure *during* the same request cycle before the HTTP response finishes. It is simple and needs no extra infrastructure, which fits our MVP—but it can add modest latency, so it must fail safely and never promise zero overhead.

@@ -6,6 +6,8 @@ class Incident(models.Model):
     method = models.CharField(max_length=16)
     route = models.CharField(max_length=255, blank=True)
     exception_type = models.CharField(max_length=255)
+    exception_message = models.TextField(blank=True, default='')
+    stack_trace = models.TextField(blank=True, default='')
 
     class Meta:
         ordering = ['-occurred_at', '-id']
