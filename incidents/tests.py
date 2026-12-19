@@ -457,6 +457,34 @@ def test_drf_5xx_populates_exception_message_and_stack_trace():
         ('Authorization: Basic dXNlcjpwYXNz', 'dXNlcjpwYXNz', 'Authorization: Basic [REDACTED]'),
         ('authorization=raw_header_secret', 'raw_header_secret', 'authorization=[REDACTED]'),
         ('Failed with Bearer standalone.jwt.token', 'standalone.jwt.token', 'Bearer [REDACTED]'),
+        ('SECRET_KEY=django-insecure-mysecret123', 'mysecret123', 'SECRET_KEY=[REDACTED]'),
+        (
+            'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+            'wJalrXUtnFEMI',
+            'AWS_SECRET_ACCESS_KEY=[REDACTED]',
+        ),
+        ('private_key=-----BEGIN-SECRET-KEY-----', 'BEGIN-SECRET-KEY', 'private_key=[REDACTED]'),
+        ('api_key_value=sk_test_999', 'sk_test_999', 'api_key_value=[REDACTED]'),
+        (
+            'Invalid {"password": "foo\\"bar_secret_leak"}',
+            'bar_secret_leak',
+            '"password": "[REDACTED]"',
+        ),
+        (
+            'postgres://admin:super_db_pass@db.internal:5432/prod',
+            'super_db_pass',
+            'postgres://admin:[REDACTED]@db.internal:5432/prod',
+        ),
+        (
+            'Cookie: sessionid=abc123sessionsecret',
+            'abc123sessionsecret',
+            'Cookie: [REDACTED]',
+        ),
+        (
+            'Authorization: Bearer tok1; next=ok',
+            'tok1',
+            'Authorization: Bearer [REDACTED]; next=ok',
+        ),
     ],
 )
 def test_sanitize_exception_message_redacts_sensitive_values(
@@ -555,3 +583,52 @@ def test_incident_list_remains_compact_while_detail_includes_evidence(
     assert set(detail_data.keys()) == APPROVED_INCIDENT_DETAIL_FIELDS
     assert detail_data['exception_message'] == 'Redacted detail message'
     assert detail_data['stack_trace'] == '/app/sample_api/views.py:25 in test_failure'
+
+
+def test_drf_capture_failure_log_does_not_leak_exception_secrets(monkeypatch, caplog):
+    def broken_capture(request, exception):
+        raise RuntimeError('internal db secret details')
+
+    monkeypatch.setattr('incidents.exception_handlers.capture_incident', broken_capture)
+
+    with caplog.at_level(logging.ERROR, logger='incidents.exception_handlers'):
+        try:
+            raise APIException('Login failed password=ULTRA_SECRET_VALUE')
+        except APIException as exc:
+            response = custom_exception_handler(exc, {'request': None})
+
+    assert response.status_code == 500
+    assert 'ULTRA_SECRET_VALUE' not in caplog.text
+    assert 'internal db secret details' not in caplog.text
+    assert 'RuntimeError' in caplog.text
+
+
+@pytest.mark.django_db
+def test_middleware_capture_failure_log_does_not_leak_error_details(
+    debug_urls,
+    no_raise_client,
+    monkeypatch,
+    caplog,
+):
+    def broken_capture(request, exception):
+        raise RuntimeError('internal db secret details')
+
+    monkeypatch.setattr('incidents.middleware.capture_incident', broken_capture)
+
+    with caplog.at_level(logging.ERROR, logger='incidents.middleware'):
+        response = no_raise_client.get('/api/test-failure/')
+
+    assert response.status_code == 500
+    assert 'internal db secret details' not in caplog.text
+    assert 'RuntimeError' in caplog.text
+
+
+def test_sanitize_and_extract_handle_unusual_exception_and_traceback():
+    class BrokenMessageError(Exception):
+        def __str__(self):
+            raise RuntimeError('cannot stringify')
+
+    assert sanitize_exception_message(BrokenMessageError()) == ''
+
+    unusual_exc = SimpleNamespace(__traceback__=SimpleNamespace(bad='traceback'))
+    assert extract_stack_trace(unusual_exc) == ''

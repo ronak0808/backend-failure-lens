@@ -1,6 +1,6 @@
 # Testing Strategy
 
-> **Status:** `pytest` and `pytest-django` are **implemented** (`pytest.ini`), with **52 passing tests** covering `sample_api` (health, `Organisation`, `Vendor`), middleware capture, DRF `5xx` exception-handler capture, safe debugging evidence (redaction, frame-only stack traces, length limits), and the read-only Incident Management API. Request-body/header redaction, PostgreSQL persistence, AI adapter tests, generated test checks, and frontend tests remain **planned**.
+> **Status:** `pytest` and `pytest-django` are **implemented** (`pytest.ini`), with **63 passing tests** covering `sample_api` (health, `Organisation`, `Vendor`), middleware capture, DRF `5xx` exception-handler capture, safe debugging evidence (redaction, frame-only stack traces, length limits, safe failure logging), and the read-only Incident Management API. Request-body/header redaction, PostgreSQL persistence, AI adapter tests, generated test checks, and frontend tests remain **planned**.
 
 ## Goals
 
@@ -47,7 +47,9 @@ Keep the MVP reliable and easy to change without slowing down development. Tests
 
 ## Implemented Debugging-Evidence Scenarios (`incidents/tests.py`)
 
-- **Message redaction:** 12 parametrized cases covering `password`, `token`, `access_token`, `secret`, `api_key`, `x-api-key`, `api key`, `Authorization` (`Bearer`, `Basic`, raw `=`), and standalone `Bearer` tokens.
+- **Message redaction:** 20 parametrized cases covering `password`, `token`, `access_token`, `secret`, `SECRET_KEY`, `AWS_SECRET_ACCESS_KEY`, `private_key`, `api_key`, `api_key_value`, `x-api-key`, `api key`, `Cookie`, `Authorization` (`Bearer`, `Basic`, raw `=`, semicolon-delimited without mangling `[REDACTED]`), standalone `Bearer` tokens, escaped quotes inside JSON strings, and URL userinfo credentials.
+- **Safe failure logging:** Confirms neither chained raw DRF exception secrets nor internal capture-error messages appear in error logs when capture fails (only the capture error class name is logged).
+- **Unusual exception/traceback:** Confirms broken `__str__()` and non-traceback `__traceback__` objects return `''` safely.
 - **Frame-only stack trace:** Confirms `filename:lineno in function` is stored and neither local variable names/values nor source lines appear.
 - **Missing traceback:** `ValueError` without `__traceback__` saves `stack_trace=''` safely.
 - **Length limits:** Confirms `exception_message` caps at `2000` (with redaction before truncation) and `stack_trace` caps at `10000`.

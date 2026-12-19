@@ -17,6 +17,9 @@ class IncidentCaptureMiddleware:
     def process_exception(self, request, exception):
         try:
             capture_incident(request, exception)
-        except Exception:
-            logger.exception('Failed to capture incident for unhandled exception.')
+        except Exception as capture_error:
+            logger.error(
+                'Failed to capture incident for unhandled exception (%s).',
+                type(capture_error).__name__,
+            )
         return None

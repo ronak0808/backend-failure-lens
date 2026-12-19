@@ -7,30 +7,37 @@ MAX_EXCEPTION_MESSAGE_LENGTH = 2000
 MAX_STACK_TRACE_LENGTH = 10000
 REDACTED = '[REDACTED]'
 
+_URL_USERINFO_RE = re.compile(r'(://[^/\s:@]+:)[^/\s@]+(@)')
 _BEARER_TOKEN_RE = re.compile(r'(?i)\b(bearer\s+)[^\s,;\]}"\']+')
 _SENSITIVE_KV_RE = re.compile(
     r'(?i)'
-    r'(?P<prefix>["\']?\b(?:[\w-]*(?:password|passwd|secret|token|api[-_\s]?key|authorization))\b["\']?'
+    r'(?P<prefix>["\']?\b(?:[\w-]*(?:password|passwd|pwd|secret|token|api[-_\s]?key|private[-_\s]?key|authorization|set-cookie|cookie)[\w-]*)\b["\']?'
     r'\s*[:=]\s*)'
-    r'(?:(?P<quote>["\'])(?P<quoted>[^"\']*)(?P=quote)'
-    r'|(?P<auth_scheme>(?:basic|digest|token|bearer)\s+)?(?P<unquoted>[^\s&,;\]}]+))'
+    r'(?:(?P<dquote>")(?:\\.|[^"\\])*"'
+    r"|(?P<squote>')(?:\\.|[^'\\])*'"
+    r'|(?P<auth_scheme>(?:basic|digest|token|bearer)\s+)?(?P<unquoted>\[REDACTED\]|[^\s&,;\]}]+))'
 )
 
 
 def _redact_sensitive_kv(match):
     prefix = match.group('prefix')
-    quote = match.group('quote')
-    if quote:
-        return f'{prefix}{quote}{REDACTED}{quote}'
+    if match.group('dquote'):
+        return f'{prefix}"{REDACTED}"'
+    if match.group('squote'):
+        return f"{prefix}'{REDACTED}'"
     auth_scheme = match.group('auth_scheme') or ''
     return f'{prefix}{auth_scheme}{REDACTED}'
 
 
 def sanitize_exception_message(exception, max_length=MAX_EXCEPTION_MESSAGE_LENGTH):
     """Return a redacted, length-limited exception message."""
-    message = str(exception)
+    try:
+        message = str(exception)
+    except Exception:
+        return ''
     if not message:
         return ''
+    message = _URL_USERINFO_RE.sub(rf'\1{REDACTED}\2', message)
     message = _BEARER_TOKEN_RE.sub(rf'\1{REDACTED}', message)
     message = _SENSITIVE_KV_RE.sub(_redact_sensitive_kv, message)
     return message[:max_length]
@@ -42,9 +49,14 @@ def extract_stack_trace(exception, max_length=MAX_STACK_TRACE_LENGTH):
     if tb is None:
         return ''
 
+    try:
+        extracted = traceback.extract_tb(tb)
+    except Exception:
+        return ''
+
     frames = [
         f'{frame.filename}:{frame.lineno} in {frame.name}'
-        for frame in traceback.extract_tb(tb)
+        for frame in extracted
     ]
     return '\n'.join(frames)[:max_length]
 

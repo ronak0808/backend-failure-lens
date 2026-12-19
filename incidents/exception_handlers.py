@@ -17,7 +17,10 @@ def custom_exception_handler(exc, context):
         request = context.get('request') if context else None
         try:
             capture_incident(request, exc)
-        except Exception:
-            logger.exception('Failed to capture incident for DRF 5xx exception.')
+        except Exception as capture_error:
+            logger.error(
+                'Failed to capture incident for DRF 5xx exception (%s).',
+                type(capture_error).__name__,
+            )
 
     return response
