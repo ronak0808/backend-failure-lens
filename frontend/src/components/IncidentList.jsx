@@ -1,17 +1,5 @@
-function formatTimestamp(isoString) {
-  const date = new Date(isoString)
-  if (Number.isNaN(date.getTime())) {
-    return isoString
-  }
-  return date.toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
-}
+import { formatTimestamp } from '../utils.js'
+import IncidentFilters from './IncidentFilters.jsx'
 
 function getCurrentPage(url) {
   if (!url) {
@@ -27,6 +15,13 @@ export default function IncidentList({
   currentUrl,
   isLoading,
   error,
+  filters,
+  fieldErrors,
+  hasActiveFilters,
+  onFilterChange,
+  onApplyFilters,
+  onClearFilters,
+  onSelectIncident,
   onPageChange,
   onRetry,
 }) {
@@ -55,8 +50,18 @@ export default function IncidentList({
         </button>
       </div>
 
+      <IncidentFilters
+        filters={filters}
+        fieldErrors={fieldErrors}
+        hasActiveFilters={hasActiveFilters}
+        isLoading={isLoading}
+        onChange={onFilterChange}
+        onApply={onApplyFilters}
+        onClear={onClearFilters}
+      />
+
       {error && (
-        <div className="alert alert-error" role="alert">
+        <div className="alert alert-error list-alert" role="alert">
           <p>{error}</p>
         </div>
       )}
@@ -64,7 +69,11 @@ export default function IncidentList({
       {isLoading && results.length === 0 ? (
         <p className="state-message">Loading incidents...</p>
       ) : !error && results.length === 0 ? (
-        <p className="state-message">No incidents have been captured yet.</p>
+        <p className="state-message">
+          {hasActiveFilters
+            ? 'No incidents match the active filters.'
+            : 'No incidents have been captured yet.'}
+        </p>
       ) : results.length > 0 ? (
         <div className="table-wrapper">
           <table className="incident-table">
@@ -75,18 +84,36 @@ export default function IncidentList({
                 <th scope="col">Method</th>
                 <th scope="col">Route</th>
                 <th scope="col">Occurred At</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
               {results.map((incident) => (
                 <tr key={incident.id}>
                   <td className="mono">{incident.id}</td>
-                  <td className="exception-cell">{incident.exception_type}</td>
+                  <td className="exception-cell">
+                    <button
+                      type="button"
+                      className="link-button exception-cell"
+                      onClick={() => onSelectIncident(incident.id)}
+                    >
+                      {incident.exception_type}
+                    </button>
+                  </td>
                   <td>
                     <span className="method-badge">{incident.method}</span>
                   </td>
                   <td className="mono route-cell">{incident.route || 'unknown'}</td>
                   <td className="timestamp-cell">{formatTimestamp(incident.occurred_at)}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-compact"
+                      onClick={() => onSelectIncident(incident.id)}
+                    >
+                      Inspect
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
