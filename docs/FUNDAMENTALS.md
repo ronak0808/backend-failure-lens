@@ -95,3 +95,6 @@ class Vendor(models.Model):
 ## 8. AI-Assisted Debugging Limits
 - Models like Gemini can suggest likely root causes and draft explanations quickly, but they can still be wrong or miss context.
 - Only sanitized, size-limited evidence may be sent to Gemini, and every AI response must be treated as an **unverified suggestion** for developer review.
+- **Prompt injection (untrusted input):** Exception messages and stack traces come from untrusted runtime data and may contain embedded instructions. System prompts are **defense-in-depth, not a guarantee**—pair them with minimal allowlisted inputs, strict output validation, no execution of model output, and plain-text UI rendering.
+- **Strict JSON validation:** Never trust raw LLM output to match a schema. Reject invalid JSON, duplicate keys, missing/extra keys, bad types, unknown enum values, and oversized strings or lists before returning results.
+- **Observed evidence vs hypotheses:** Keep facts read from Django (`observed_evidence`) separate from AI output (`analysis`), and require each hypothesis's `supporting_evidence` to cite an allowlisted incident field and observation rather than inventing uncaptured data.

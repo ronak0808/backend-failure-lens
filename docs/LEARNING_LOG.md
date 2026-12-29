@@ -128,3 +128,129 @@ Add a brief entry whenever you finish a milestone, debug a tricky issue, or lear
 - **What We Learned:** Setting `min-width: 0` on CSS Grid containers keeps wide code lines and stack traces scrolling cleanly inside `<pre>` without stretching the layout, and rendering code strictly as React text nodes avoids unsafe HTML injection.
 - **Verification:** `npm --prefix frontend run build` succeeded (`320ms`), safety grep confirmed no unsafe HTML/eval/persistent credential storage, and `git diff --check` exited `0`. No frontend test runner is configured; live end-to-end browser testing remains a manual step.
 - **Next Step:** Run both servers locally to verify the full Stage 3 workflow end to end, then review and commit Milestone 11.
+
+### 2026-12-22 — Milestone 13 (Stage 1): AI Investigation Evidence & Validation Contracts
+- **Topic:** Minimal outbound evidence builder, host-path normalization, and strict JSON response validator for Gemini (`gemini-3.8-flash`)
+- **What We Implemented:**
+  - Pinned `google-genai==3.12.0` and `python-dotenv==1.2.4` in `requirements.txt` and aligned `GEMINI_MODEL` default in `config/settings.py` to `gemini-3.8-flash`.
+  - Created `incidents/investigation.py` with `build_investigation_evidence(incident)` and `validate_investigation_response(raw_text, evidence=None)` plus `InvestigationValidationError`.
+  - Enforced exact 5-field allowlisting, message re-sanitization (`1500`-char cap), stack-trace path normalization (keeping the `30` most recent frames / `6000` chars), strict JSON parsing (rejecting duplicate keys and `NaN`/`Infinity`), exact-key checks, bounded sizes, lowercase confidence enum, and traceable `supporting_evidence` (`{field, observation}`).
+- **What We Learned:** Path normalization compressed synthetic long directory paths below the character cap, confirming why keeping test fixtures focused on realistic frame lengths matters; and keeping the last `30` frames preserves the failing code closest to the exception rather than only outer middleware frames.
+- **Verification:** Added `43` focused unit tests in `incidents/tests.py` (`141` total passing tests, `manage.py check` passed, no migrations added).
+- **Limitations:** Stage 1 only — no Gemini client calls, no API endpoint, no React UI, and no DB persistence yet.
+- **Next Step:** Implement Stage 2 (independent Gemini adapter with system instructions, delimited untrusted JSON evidence, timeout, and mocked tests).
+
+### 2026-12-22 — Milestone 13 (Stage 2): Independent Gemini Client Adapter
+- **Topic:** Mocked, timeout-bounded `google-genai==3.12.0` adapter with strict input checks, delimiter escaping, and typed errors
+- **What We Implemented:**
+  - Created `incidents/gemini_client.py` with `investigate_evidence(evidence, ...)`, `SYSTEM_INSTRUCTION`, `INVESTIGATION_RESPONSE_JSON_SCHEMA`, and typed exceptions (`GeminiClientError`, `GeminiConfigurationError`, `GeminiTimeoutError`, `GeminiRateLimitError`, `GeminiUpstreamError`, `GeminiInvalidResponseError`).
+  - Read `GEMINI_API_KEY` and `GEMINI_MODEL` from Django settings at call time, validated the 5-field evidence dict strictly against Stage 1 limits, escaped `<`/`>` as `\u003c`/`\u003e` inside `<untrusted_incident_evidence>`, configured `timeout=20_000` ms, `attempts=1`, `temperature=0.2`, `max_output_tokens=1_500`, and reused `validate_investigation_response(raw_text, evidence=evidence)`.
+  - Caught only SDK/timeout/transport errors (including `httpx2`, the actual transport in `google-genai==3.12.0`) and raised fixed safe messages with `from None` and zero adapter-level logging.
+- **What We Learned:** Inspecting the installed SDK confirmed `HttpOptions.timeout` is in **milliseconds** (not seconds), `HttpRetryOptions.attempts` defaults to `5` (with up to `60s` backoff), and `google-genai==3.12.0` actually uses `httpx2` (not `httpx`).
+- **Verification:** Added `40` mocked unit tests in `incidents/tests.py` (`181` total passing tests, no live Gemini calls, `manage.py check` passed).
+- **Limitations:** Stage 2 only — no API endpoint or React UI yet, and not yet exercised against the live Gemini API.
+- **Next Step:** Implement Stage 3 (`POST /api/incidents/<int:pk>/investigate/` with ephemeral responses and direct `502`/`503`/`429` status mapping to avoid self-capture).
+
+### 2026-12-22 — Milestone 13 (Stage 3): Investigation API Endpoint
+- **Topic:** Authenticated, ephemeral `POST /api/incidents/<int:pk>/investigate/` endpoint wrapping `build_investigation_evidence()` and `investigate_evidence()`
+- **What We Implemented:**
+  - Added `IncidentInvestigateView` (`APIView`, `IsAuthenticated`, `POST` only) in `incidents/views.py` and mounted it at `<int:pk>/investigate/` (`name='incident-investigate'`) in `incidents/urls.py`.
+  - Loads the `Incident` from DB (never reading `request.data`), safely resolves `GEMINI_MODEL` at call time, passes only sanitized 5-field evidence to the adapter, and returns separate `observed_evidence` and unverified `analysis` (`verified: false`, local `request_id` never sent to Gemini).
+  - Maps the five typed `Gemini*Error` exceptions directly to DRF `Response` objects (`503`, `429`, `504`, `502`, `502`) with fixed safe `detail` strings so `custom_exception_handler()` never captures expected external failures as new incidents.
+- **What We Learned:** Returning direct `Response(..., status=5xx)` objects instead of raising `APIException` cleanly bypasses DRF's custom exception handler and prevents recursive self-incident capture during AI outages.
+- **Verification:** Added `18` mocked endpoint tests in `incidents/tests.py` (`199` total passing tests, zero live Gemini calls, `manage.py check` passed, no migrations created).
+- **Limitations:** Calls are synchronous (up to `20s`), results are ephemeral (not persisted), AI hypotheses remain unverified, endpoint-specific throttling is not yet configured, and the React UI belongs to Stage 4.
+- **Next Step:** Implement Stage 4 (explicit on-demand React AI investigation UI displaying separate observed evidence and unverified hypotheses).
+
+### 2026-12-22 — Milestone 13 (Stage 4): React AI Investigation Interface
+- **Topic:** Explicit on-demand AI investigation UI with privacy disclosure, separated evidence vs unverified hypotheses, and plain-text rendering
+- **What We Implemented:**
+  - Extended `requestJson()` in `frontend/src/api.js` with optional `method` and safe backend `detail` error extraction, and added `fetchIncidentInvestigation(authHeader, id)` (`POST` with no body, existing in-memory Basic Auth).
+  - Added memory-only `investigation`, `isInvestigating`, and `investigationError` state in `frontend/src/App.jsx` with duplicate-request guarding, `401`/`403` session-expiry reuse, and reset on incident change, back navigation, and logout (regression-test draft behavior unchanged).
+  - Added the **AI Incident Investigation** section in `frontend/src/components/IncidentDetail.jsx` showing the Gemini privacy disclosure, **Investigate with AI** button, loading/error/retry states, and two separate panels: **Observed Evidence** (from `investigation.observed_evidence`) and **AI-Generated Analysis — Unverified** (`summary`, `possible_causes` with `confidence` and traceable `supporting_evidence`, `investigation_steps`, `limitations`).
+  - Added responsive desktop/mobile styles in `frontend/src/index.css` without UI libraries.
+- **What We Learned:** Rendering `observed_evidence` directly from the investigation response ensures developers see the exact sanitized payload sent to Gemini rather than a client-side reconstruction.
+- **Verification:** `npm --prefix frontend run build` passed, static safety checks confirmed zero `dangerouslySetInnerHTML`/persistent storage/eval patterns, and `git diff --check` exited `0`. No live Gemini requests or automated frontend component tests were run.
+- **Limitations:** No frontend test runner is configured; live end-to-end verification with Django + Gemini remains a manual step; results are ephemeral (cleared on navigation/logout/refresh).
+- **Next Step:** Review the complete Milestone 13 diff (Stages 1–4) and verify the full workflow locally before committing.
+
+### 2026-12-22 — Minimal Safe Gemini Upstream Diagnostic Logging
+- **Topic:** Diagnosing `GeminiUpstreamError` (`502`) without logging secrets or upstream bodies
+- **What We Implemented:**
+  - Added a module-level logger in `incidents/gemini_client.py` logging strictly `type(exc).__name__` and numeric `exc.code` (or `None` if non-integer/bool) on `APIError` upstream failures, and strictly `type(exc).__name__` on transport failures.
+  - Preserved all `429`, `408`/`504`, `GeminiUpstreamError` mappings, safe messages, `from None`, retries, timeouts, and API responses unchanged.
+  - Updated `test_investigate_evidence_maps_upstream_errors` in `incidents/tests.py` to cover `400`, `403`, `404`, non-integer status codes, and transport errors while asserting zero leakage of API keys, prompts, evidence, or raw exception messages.
+- **Security Constraint:** Never log exception objects, raw upstream messages, API keys, request headers, prompts, incident evidence, or raw model responses.
+
+### 2026-12-28 — Milestone 14: Stability & Test Coverage
+- **Topic:** Hardening backend tests for duplicate capture, incomplete AI evidence, and empty/unusual exceptions without changing production code
+- **What We Implemented:**
+  - Added a `test_only_urlconf` fixture in `incidents/tests.py` using an in-memory `ModuleType` mounted via `sys.modules` and `settings.ROOT_URLCONF` to test full-stack failure paths without adding artificial production endpoints.
+  - Added **16 new tests** across three groups:
+    1. **Duplicate incident capture (4 tests):** Full-stack DRF `5xx`, unhandled exception inside a DRF `APIView`, spoofed `X-Request-ID` on middleware failure, and non-capturing `403`/`405` auth/method responses.
+    2. **Incomplete evidence handling (5 test items):** Grounded analysis acceptance and ungrounded `stack_trace`/`exception_message` citation rejection via `POST /api/incidents/<pk>/investigate/`, missing/empty attributes in `build_investigation_evidence()`, and empty-evidence citation rejection in `validate_investigation_response()`.
+    3. **Empty and unusual exceptions (7 tests):** Genuinely raised empty-message exception (service & middleware), broken `__str__()`, chained exception (`raise ... from ...`), unraised empty exception without traceback, custom Unicode sanitization, and truncation of a genuinely deep call stack.
+  - Updated `docs/TESTING_STRATEGY.md` to reflect `218` passing tests and document the Milestone 14 scenarios.
+- **What We Learned:** Because `SessionAuthentication` precedes `BasicAuthentication` in Django/DRF's default `DEFAULT_AUTHENTICATION_CLASSES`, invalid `Authorization: Basic ...` credentials return HTTP `403` rather than `401`.
+- **Verification:** Baseline `.venv/bin/pytest -q` passed (`202 passed in 11.31s`, `0` pre-existing failures). After adding the tests, the targeted run passed (`16 passed, 189 deselected in 1.67s`), the full suite passed (`218 passed in 12.61s`), and `git diff --check` exited `0`. No production files, models, migrations, or dependencies were changed.
+- **Remaining Gaps:** Bare Windows UNC paths without a filename beneath the share normalize to `<external>/<share>`; `extract_stack_trace()` does not redact secret-like tokens embedded in directory/file names; unsupported HTTP methods in `generate_regression_test_draft()` are not explicitly parametrized; endpoint throttling and automated frontend tests remain unimplemented.
+
+### 2026-12-28 — Milestone 14: Frontend Stability Verification
+- **Topic:** Verifying and fixing asynchronous request cancellation and stale-response races in the React frontend (AI investigation, incident detail, and regression-test draft flows)
+- **What We Found:**
+  - `fetch()` calls in `frontend/src/api.js` accepted no `AbortSignal`.
+  - `runIncidentInvestigation()`, `loadRegressionTestDraft()`, and `loadIncidentDetail()` in `frontend/src/App.jsx` cleared UI state on navigation/back/logout without aborting in-flight requests or checking request identity, allowing late successes, errors, `401`/`403` session expirations, or `finally` spinner resets to overwrite newer state or update after unmount.
+  - Synchronous duplicate-call checks relied on React state (`isInvestigating` / `isDraftLoading`), which updates asynchronously on the next render tick.
+- **What We Implemented:**
+  - Added optional `options.signal` forwarding in `frontend/src/api.js` (`requestJson()` and all four exported helpers).
+  - Added monotonic request ID + `AbortController` guards (`startRequest`, `cancelRequest`, `isRequestActive`, `isAbortError`) in `frontend/src/App.jsx` for `detailRequestRef`, `draftRequestRef`, and `investigationRequestRef`, canceling active requests on incident switch, new request, back navigation, logout, session expiry, and unmount (StrictMode-safe `isMountedRef`).
+  - Guarded duplicate investigation/draft calls synchronously via active request refs rather than async boolean state, ignoring `AbortError` cleanly while keeping retry/loading/error/UI behavior unchanged.
+- **Verification:** Confirmed no frontend test runner exists in `frontend/package.json`. Ran `npm --prefix frontend run build` (passed in `327ms`), static safety grep (`No unsafe patterns found.`), and a Node ESM `AbortSignal` smoke check (`5/5` passed). No dependencies or backend files were modified.
+- **Remaining Gaps:** Automated React component tests for async race conditions remain unimplemented (no test runner installed); `handleLogin()` and `loadPage()` do not yet use `AbortController`/request-ID guards; `IncidentDetail.jsx` clipboard-status `setTimeout` timers are not cleared on unmount; and live browser verification with delayed backend responses remains manual.
+
+### 2026-12-28 — Milestone 16 (Stage 1): Project Identity & API Key Management
+- **Topic:** Adding minimal `Project` identity, hashed API key helpers, `create_project_key` CLI, and `sanitize_message_text()` refactor without implementing ingestion yet
+- **What We Implemented:**
+  - Added `Project` (`name`, unique `slug`, unique indexed `key_prefix`, SHA-256 `key_hash`, `is_active`, `created_at`) and nullable `Incident.project` (`SET_NULL`, `related_name='incidents'`) in `incidents/models.py` with migration `0004_project_incident_project`.
+  - Created `incidents/api_keys.py` with key format `bfl_pk_<8-hex>_<43-urlsafe>`, `generate_project_api_key()`, `extract_key_prefix()`, `hash_api_key()`, `extract_api_key_from_request()` (`X-BFL-API-Key` header only, never query params), and constant-time `verify_project_api_key()` (`hmac.compare_digest()`, rejects malformed keys and inactive projects, zero logging).
+  - Created `python manage.py create_project_key --name ... --slug ...` validating inputs, rejecting duplicate slugs, storing only prefix/hash, and printing the full API key once.
+  - Extracted pure `sanitize_message_text()` in `incidents/services.py` and excluded `)` from unquoted key/value matching so `(api_key=sk_test_fake_0000_not_real).` redacts cleanly to `(api_key=[REDACTED]).`.
+  - Documented the design in `docs/ARCHITECTURE.md`, `docs/ENGINEERING_DECISIONS.md` (`ED-018`), and `docs/TESTING_STRATEGY.md`.
+- **What We Learned:** Catching multiple `IntegrityError` assertions inside one `@pytest.mark.django_db` test requires savepoints (`with transaction.atomic():`) around each assertion so the first failure does not poison the outer test transaction.
+- **Verification:** Migration `0004_project_incident_project` applied cleanly, `manage.py check` and `makemigrations --check --dry-run` passed, `14` new tests were added (`232` total passing), and `git diff --check` exited `0`. Ingestion endpoint, SDK, frontend, and benchmark repo remain untouched.
+
+### 2026-12-28 — Milestone 16 (Stage 2): External Incident Ingestion API
+- **Topic:** Implementing `POST /api/ingest/incidents/` with isolated project API key auth, pre-parse bounded body reading, strict allowlist validation, and server-side re-sanitization
+- **What We Implemented:**
+  - Created `incidents/project_auth.py` with `ProjectAPIKeyAuthentication` (reads `X-BFL-API-Key` only, sets `request.user = AnonymousUser()` and `request.auth = project`) and `HasAuthenticatedProject`.
+  - Added `format_stack_frames()` and `create_ingested_incident()` in `incidents/services.py` (re-sanitizes `route` and `exception_message`, links strictly to authenticated `Project`, uses receipt time).
+  - Added strict `IngestStackFrameSerializer` and `IncidentIngestSerializer` in `incidents/serializers.py` (rejecting unknown keys at both levels, non-string primitives, booleans as `lineno`, `> 50` frames, and formatted stack traces `> 10,000` chars).
+  - Added `_read_bounded_body()` (`65,536`-byte cap before JSON parsing) and `IncidentIngestView` (`parser_classes = []`) in `incidents/views.py`, mounted at `api/ingest/incidents/` in `config/urls.py`.
+  - Updated `docs/ARCHITECTURE.md`, `docs/ENGINEERING_DECISIONS.md` (`ED-019`), and `docs/TESTING_STRATEGY.md`.
+- **What We Learned:** Inspecting Django 6.1.4's `WSGIRequest.__init__` showed it wraps `wsgi.input` in `LimitedStream(content_length)`, so combining a `Content-Length` pre-check, cached `_body` check, and bounded chunked reading (`max_bytes + 1`) prevents oversized buffering on both WSGI and streaming requests. Also, raising a dict error (`{'non_field_errors': [...]}`) from a root DRF serializer's `to_internal_value()` avoids DRF's `ReturnDict` `ValueError` on JSON arrays.
+- **Verification:** `manage.py check` and `makemigrations --check --dry-run` passed, `git diff --check` exited `0`, and `39` new tests brought the suite to **`271` total passing tests**. Existing uncommitted Milestone 13/14 work, frontend, Gemini, and benchmark repo remain untouched.
+
+### 2026-12-28 — Milestone 16 (Stage 2 Follow-Up): Stack-Frame Sanitization & Duplicate JSON Key Rejection
+- **Topic:** Hardening external ingestion against credential-like strings inside stack frames and duplicate JSON keys at any nesting depth
+- **What We Implemented:**
+  - Updated `format_stack_frames()` in `incidents/services.py` to sanitize both `filename` (`max_length=500`) and `function` (`max_length=255`) using `sanitize_message_text()` while keeping `lineno` numeric.
+  - Added `_reject_duplicate_json_keys()` as `object_pairs_hook` to `json.loads()` in `IncidentIngestView.post()` (`incidents/views.py`), returning the fixed safe `400` response `{'detail': 'Request body must be valid JSON.'}` without echoing payload contents.
+  - Added `4` new tests in `incidents/tests.py` covering credential-like redaction in `filename`/`function` (plus `build_investigation_evidence()` compatibility) and duplicate top-level and nested stack-frame keys.
+- **Verification:** `manage.py check`, `makemigrations --check --dry-run`, `git diff --check`, and full pytest suite passed (**`275` total passing tests**).
+
+### 2026-12-28 — Milestone 16 (Stage 3): Dashboard Project Visibility & Filtering
+- **Topic:** Exposing read-only project metadata (`name`, `slug`) on dashboard APIs, adding `?project=<slug>`/`?project=none` filtering, and updating the React dashboard without hardcoding project names
+- **What We Implemented:**
+  - Added read-only `ProjectSummarySerializer` (`name`, `slug`) and attached nullable `project` to `IncidentSerializer` (inherited by `IncidentDetailSerializer`) with `select_related('project')` on list/detail views.
+  - Extended `IncidentListView.get_queryset()` with `?project=<slug>` (exact match, empty result for unknown slugs) and `?project=none` (`project__isnull=True` for local-only incidents), and added authenticated read-only `GET /api/incidents/projects/` (`ProjectListView`).
+  - Updated `frontend/src/api.js` (`project` filter key + `fetchProjects()`), `App.jsx` (dynamic project loading on login with `AbortController` cleanup and immediate reload on project selection), `IncidentFilters.jsx` (`All Projects`, `Local Incidents`, dynamic options), `IncidentList.jsx` (`Project` column with `Local` badge), `IncidentDetail.jsx` (`Project` name + slug or `Local incident`), and `index.css` badge styles.
+  - Updated `docs/ARCHITECTURE.md`, `docs/ENGINEERING_DECISIONS.md` (`ED-020`), and `docs/TESTING_STRATEGY.md`.
+- **Verification:** Backend `manage.py check`, `makemigrations --check --dry-run`, `git diff --check`, and full pytest suite (**`280` total passing tests**); frontend `npm --prefix frontend run build` (`364ms`), static safety grep, and Node ESM `api.js` smoke check (`4/4`). Automated React component tests remain unavailable (no frontend test runner installed).
+
+### 2026-12-28 — Milestone 16 (Stage 3 Follow-Up): Reserved Project Slug `none`
+- **Topic:** Preventing new projects from colliding with the dashboard's `?project=none` local-incident filter
+- **What We Implemented:**
+  - Defined `RESERVED_PROJECT_SLUGS = frozenset({'none'})` and enforced it case-insensitively in both `Project.clean()` (`incidents/models.py`) and `create_project_key` (`incidents/management/commands/create_project_key.py`), requiring zero migrations.
+  - Added `4` tests in `incidents/tests.py` covering `create_project_key` (`none`, `NONE`, `None`) and `Project.full_clean()` while confirming normal project creation and existing API behavior remain unchanged.
+  - Updated `docs/ENGINEERING_DECISIONS.md` (`ED-020`) and `docs/TESTING_STRATEGY.md` (`284 passing tests`).
+- **Verification:** `manage.py check`, `makemigrations --check --dry-run`, `git diff --check`, and full pytest suite passed (**`284` total passing tests**).

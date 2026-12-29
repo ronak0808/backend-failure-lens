@@ -1,6 +1,6 @@
 # API Documentation
 
-> **Status:** The **Sample API** endpoints (`/api/`) and read-only **Incident Management API** endpoints (`/api/incidents/`) are **implemented** (temporary SQLite). Sample API endpoints remain open for local development; Incident Management endpoints require an authenticated user. Planned AI investigation and draft test-generation endpoints remain **planned**.
+> **Status:** The **Sample API** endpoints (`/api/`), read-only **Incident Management API** endpoints (`/api/incidents/`), deterministic **regression-test draft** endpoint, **AI investigation** endpoint (`POST /api/incidents/<int:pk>/investigate/`), and React AI investigation UI (Stage 4) are **implemented** (temporary SQLite). Sample API endpoints remain open for local development; all `/api/incidents/` endpoints require an authenticated user.
 
 ## Implemented Sample API Endpoints (`/api/`)
 
@@ -179,6 +179,56 @@ Returns a deterministic, unexecuted `pytest` regression-test **draft** generated
 - **`reproducibility`:** `"limited_scaffold"` for static read-only routes (`GET`/`HEAD`/`OPTIONS`); `"insufficient_evidence"` for write methods, parameterized routes, unknown/empty routes, or unsupported methods.
 - **Not found (`404 Not Found`):** returned when no incident matches `<pk>`.
 - **Notes:** `exception_message` and `stack_trace` are intentionally excluded from `code`. Every draft includes explicit `# TODO` markers and ends with `pytest.skip(...)` so it cannot pass silently before developer review.
+
+### `POST /api/incidents/<int:pk>/investigate/`
+Runs an ephemeral, synchronous AI-assisted investigation against the stored incident using Gemini (`gemini-3.8-flash` by default). Does **not** persist results, modify the incident, or read client-supplied request bodies.
+
+- **Authentication / Method:** Requires `IsAuthenticated` (`403` when anonymous). Only `POST` is allowed (`GET`/`PUT`/`PATCH`/`DELETE` return `405`).
+- **Success response (`200 OK`):** Separates database-sourced `observed_evidence` from unverified AI hypotheses (`analysis`, `"verified": false`). `request_id` is returned locally as a UUID string or `null` and is **not** sent to Gemini.
+```json
+{
+  "incident_id": 1,
+  "request_id": "550e8400-e29b-41d4-a716-446655440000",
+  "source": "gemini_ai",
+  "model": "gemini-3.8-flash",
+  "verified": false,
+  "observed_evidence": {
+    "method": "GET",
+    "route": "api/test-failure/",
+    "exception_type": "RuntimeError",
+    "exception_message": "Controlled test failure.",
+    "stack_trace": ["sample_api/views.py:32 in test_failure"]
+  },
+  "analysis": {
+    "summary": "Unverified hypothesis summarizing the observed error.",
+    "possible_causes": [
+      {
+        "cause": "Short hypothesis title",
+        "reasoning": "Why the observed evidence may point to this hypothesis.",
+        "supporting_evidence": [
+          {
+            "field": "exception_type",
+            "observation": "Observed RuntimeError."
+          }
+        ],
+        "confidence": "medium"
+      }
+    ],
+    "investigation_steps": ["Check sample_api/views.py around line 32."],
+    "limitations": ["Request body, headers, and source code lines were not captured."]
+  }
+}
+```
+- **Error responses (returned directly as DRF `Response` objects so expected external failures are not captured as new `Incident` rows):**
+  - `403 Forbidden`: unauthenticated request.
+  - `404 Not Found`: nonexistent incident `<pk>`.
+  - `405 Method Not Allowed`: unsupported HTTP method.
+  - `503 Service Unavailable`: `{"detail": "AI investigation is not configured."}`
+  - `429 Too Many Requests`: `{"detail": "AI investigation rate limit exceeded. Try again later."}`
+  - `504 Gateway Timeout`: `{"detail": "AI investigation timed out. Try again later."}`
+  - `502 Bad Gateway`: `{"detail": "AI investigation returned an invalid response."}` or `{"detail": "AI investigation service request failed."}`
+- **Operational notes:** Calls are synchronous (up to the adapter's `20s` timeout), results are ephemeral (no caching or DB storage), and endpoint-specific throttling/rate limiting has not yet been configured. All AI output is an unverified suggestion, not a confirmed root cause.
+- **Frontend integration:** `frontend/src/api.js` calls this endpoint with no request body using the existing in-memory Basic Auth header and surfaces safe backend `detail` strings on non-`401`/`403` errors.
 
 ## Planned Conventions (Future Incident Endpoints)
 

@@ -17,8 +17,25 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 
+from incidents.views import (
+    IncidentIngestView,
+    ProjectIncidentDetailView,
+    ProjectIncidentVerificationCreateView,
+)
+
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/ingest/incidents/', IncidentIngestView.as_view(), name='incident-ingest'),
+    path(
+        'api/project/incidents/<int:pk>/',
+        ProjectIncidentDetailView.as_view(),
+        name='project-incident-detail',
+    ),
+    path(
+        'api/project/incidents/<int:pk>/verifications/',
+        ProjectIncidentVerificationCreateView.as_view(),
+        name='project-incident-verification-create',
+    ),
     path('api/incidents/', include('incidents.urls')),
     path('api/', include('sample_api.urls')),
 ]

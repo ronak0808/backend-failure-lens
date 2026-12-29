@@ -1,5 +1,6 @@
 const INCIDENTS_ENDPOINT = '/api/incidents/'
 const FILTER_KEYS = [
+  'project',
   'request_id',
   'exception_type',
   'method',
@@ -49,9 +50,12 @@ async function parseErrorBody(response) {
   return null
 }
 
-async function requestJson(authHeader, url, fallbackMessage) {
+async function requestJson(authHeader, url, fallbackMessage, options = {}) {
+  const { method = 'GET', signal } = options
   const targetUrl = toRelativeApiUrl(url) ?? INCIDENTS_ENDPOINT
   const response = await fetch(targetUrl, {
+    method,
+    signal,
     headers: {
       Authorization: authHeader,
       Accept: 'application/json',
@@ -79,7 +83,12 @@ async function requestJson(authHeader, url, fallbackMessage) {
   }
 
   if (!response.ok) {
-    const error = new Error(`${fallbackMessage} (HTTP ${response.status}).`)
+    const body = await parseErrorBody(response)
+    const safeDetail =
+      typeof body?.detail === 'string' && body.detail.trim()
+        ? body.detail.trim()
+        : `${fallbackMessage} (HTTP ${response.status}).`
+    const error = new Error(safeDetail)
     error.status = response.status
     throw error
   }
@@ -87,16 +96,39 @@ async function requestJson(authHeader, url, fallbackMessage) {
   return response.json()
 }
 
-export async function fetchIncidents(authHeader, url = INCIDENTS_ENDPOINT) {
-  return requestJson(authHeader, url, 'Failed to load incidents')
+export async function fetchIncidents(authHeader, url = INCIDENTS_ENDPOINT, options = {}) {
+  return requestJson(authHeader, url, 'Failed to load incidents', {
+    signal: options.signal,
+  })
 }
 
-export async function fetchIncidentDetail(authHeader, id) {
+export async function fetchProjects(authHeader, options = {}) {
+  const url = `${INCIDENTS_ENDPOINT}projects/`
+  return requestJson(authHeader, url, 'Failed to load projects', {
+    signal: options.signal,
+  })
+}
+
+export async function fetchIncidentDetail(authHeader, id, options = {}) {
   const url = `${INCIDENTS_ENDPOINT}${encodeURIComponent(id)}/`
-  return requestJson(authHeader, url, 'Failed to load incident details')
+  return requestJson(authHeader, url, 'Failed to load incident details', {
+    signal: options.signal,
+  })
 }
 
-export async function fetchRegressionTestDraft(authHeader, id) {
+export async function fetchRegressionTestDraft(authHeader, id, options = {}) {
   const url = `${INCIDENTS_ENDPOINT}${encodeURIComponent(id)}/regression-test/`
-  return requestJson(authHeader, url, 'Failed to generate regression test draft')
+  return requestJson(authHeader, url, 'Failed to generate regression test draft', {
+    signal: options.signal,
+  })
+}
+
+export async function fetchIncidentInvestigation(authHeader, id, options = {}) {
+  const url = `${INCIDENTS_ENDPOINT}${encodeURIComponent(id)}/investigate/`
+  return requestJson(
+    authHeader,
+    url,
+    'Failed to run AI investigation',
+    { method: 'POST', signal: options.signal },
+  )
 }

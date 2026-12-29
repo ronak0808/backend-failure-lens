@@ -16,9 +16,11 @@ export default function IncidentList({
   isLoading,
   error,
   filters,
+  projects,
   fieldErrors,
   hasActiveFilters,
   onFilterChange,
+  onProjectFilterChange,
   onApplyFilters,
   onClearFilters,
   onSelectIncident,
@@ -52,10 +54,12 @@ export default function IncidentList({
 
       <IncidentFilters
         filters={filters}
+        projects={projects}
         fieldErrors={fieldErrors}
         hasActiveFilters={hasActiveFilters}
         isLoading={isLoading}
         onChange={onFilterChange}
+        onProjectChange={onProjectFilterChange}
         onApply={onApplyFilters}
         onClear={onClearFilters}
       />
@@ -80,6 +84,7 @@ export default function IncidentList({
             <thead>
               <tr>
                 <th scope="col">ID</th>
+                <th scope="col">Project</th>
                 <th scope="col">Exception Type</th>
                 <th scope="col">Method</th>
                 <th scope="col">Route</th>
@@ -91,6 +96,13 @@ export default function IncidentList({
               {results.map((incident) => (
                 <tr key={incident.id}>
                   <td className="mono">{incident.id}</td>
+                  <td>
+                    {incident.project?.name ? (
+                      <span className="project-badge">{incident.project.name}</span>
+                    ) : (
+                      <span className="project-badge project-badge-local">Local</span>
+                    )}
+                  </td>
                   <td className="exception-cell">
                     <button
                       type="button"

@@ -10,10 +10,12 @@ function getFieldError(fieldErrors, fieldName) {
 
 export default function IncidentFilters({
   filters,
+  projects = [],
   fieldErrors,
   hasActiveFilters,
   isLoading,
   onChange,
+  onProjectChange,
   onApply,
   onClear,
 }) {
@@ -27,6 +29,7 @@ export default function IncidentFilters({
   }
 
   const hasDraftValues = Object.values(filters).some((value) => value.trim() !== '')
+  const projectError = getFieldError(fieldErrors, 'project')
   const requestIdError = getFieldError(fieldErrors, 'request_id')
   const exceptionTypeError = getFieldError(fieldErrors, 'exception_type')
   const methodError = getFieldError(fieldErrors, 'method')
@@ -36,6 +39,30 @@ export default function IncidentFilters({
   return (
     <form className="filters-form" onSubmit={handleSubmit} aria-label="Filter incidents">
       <div className="filters-grid">
+        <label className="filter-field" htmlFor="filter-project">
+          Project
+          <select
+            id="filter-project"
+            name="project"
+            value={filters.project}
+            onChange={(event) => onProjectChange(event.target.value)}
+            disabled={isLoading}
+          >
+            <option value="">All Projects</option>
+            <option value="none">Local Incidents</option>
+            {projects.map((project) => (
+              <option key={project.slug} value={project.slug}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+          {projectError && (
+            <span className="field-error" role="alert">
+              {projectError}
+            </span>
+          )}
+        </label>
+
         <label className="filter-field" htmlFor="filter-request-id">
           Request ID
           <input
