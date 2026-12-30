@@ -1,6 +1,28 @@
 import { useState } from 'react'
 import { formatTimestamp } from '../utils.js'
 
+const PHASE_OUTCOME_CAPTIONS = {
+  reproduction: {
+    passed: 'Original bug successfully reproduced.',
+    failed: 'Original bug was not reproduced.',
+    blocked: 'Reproduction run could not complete.',
+  },
+  fixed: {
+    passed: 'Regression test passed on the fixed app.',
+    failed: 'Regression test failed on the fixed app.',
+    blocked: 'Fixed-state run could not complete.',
+  },
+  reintroduced: {
+    passed: 'Bug caught again (pytest failure is expected).',
+    failed: 'Returning bug was not detected as expected.',
+    blocked: 'Reintroduced-state run could not complete.',
+  },
+}
+
+function getPhaseOutcomeCaption(phase, result) {
+  return PHASE_OUTCOME_CAPTIONS[phase]?.[result] || ''
+}
+
 export default function IncidentDetail({
   incidentId,
   incident,
@@ -197,6 +219,9 @@ export default function IncidentDetail({
                 <div className="verification-phases">
                   {['reproduction', 'fixed', 'reintroduced'].map((phase) => {
                     const entry = incident.verification_summary?.latest_by_phase?.[phase]
+                    const outcomeCaption = entry
+                      ? getPhaseOutcomeCaption(phase, entry.result)
+                      : ''
                     return (
                       <article key={phase} className="verification-phase-card">
                         <div className="verification-phase-header">
@@ -213,6 +238,17 @@ export default function IncidentDetail({
                             </span>
                           )}
                         </div>
+                        {outcomeCaption && (
+                          <p
+                            className={`verification-outcome-note ${
+                              phase === 'reintroduced' && entry.result === 'passed'
+                                ? 'verification-outcome-expected'
+                                : ''
+                            }`}
+                          >
+                            {outcomeCaption}
+                          </p>
+                        )}
                         {entry ? (
                           <dl className="verification-meta">
                             <div>

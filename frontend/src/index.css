@@ -680,11 +680,24 @@ p {
 
 .verification-phase-card {
   display: grid;
+  align-content: start;
   gap: 8px;
   padding: 12px;
   border: 1px solid #d9e0e7;
   border-radius: 6px;
   background: #f8fafc;
+}
+
+.verification-outcome-note {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: #414d5c;
+}
+
+.verification-outcome-expected {
+  color: #1e6b3a;
+  font-weight: 500;
 }
 
 .verification-phase-header {
@@ -769,4 +782,138 @@ p {
   .app-shell {
     padding: 16px 12px 32px;
   }
+}
+
+/* Scoped dark-mode support when data-theme="dark" is active from the public site */
+[data-theme="dark"] .app-shell {
+  color: var(--ink);
+}
+
+[data-theme="dark"] .app-shell .app-header,
+[data-theme="dark"] .app-shell .incident-table th,
+[data-theme="dark"] .app-shell .incident-table td,
+[data-theme="dark"] .app-shell .pagination,
+[data-theme="dark"] .app-shell .draft-section,
+[data-theme="dark"] .app-shell .investigation-panel-header {
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .app-shell .login-card,
+[data-theme="dark"] .app-shell .panel,
+[data-theme="dark"] .app-shell .cause-card {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+[data-theme="dark"] .app-shell .filters-form,
+[data-theme="dark"] .app-shell .detail-meta,
+[data-theme="dark"] .app-shell .detail-pre,
+[data-theme="dark"] .app-shell .incident-table th,
+[data-theme="dark"] .app-shell .observed-panel,
+[data-theme="dark"] .app-shell .verification-phase-card {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .app-shell .analysis-panel {
+  background: rgba(245, 158, 11, 0.08);
+  border-color: var(--warn-border);
+}
+
+[data-theme="dark"] .app-shell .login-form input,
+[data-theme="dark"] .app-shell .filter-field input,
+[data-theme="dark"] .app-shell .filter-field select,
+[data-theme="dark"] .app-shell .btn-secondary {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .app-shell .btn-secondary:hover:not(:disabled) {
+  background: var(--surface-subtle);
+}
+
+[data-theme="dark"] .app-shell .subtitle,
+[data-theme="dark"] .app-shell .muted,
+[data-theme="dark"] .app-shell .state-message,
+[data-theme="dark"] .app-shell .field-hint,
+[data-theme="dark"] .app-shell .detail-meta dt,
+[data-theme="dark"] .app-shell .verification-meta dt,
+[data-theme="dark"] .app-shell .incident-table th,
+[data-theme="dark"] .app-shell .supporting-label {
+  color: var(--ink-muted);
+}
+
+[data-theme="dark"] .app-shell .timestamp-cell,
+[data-theme="dark"] .app-shell .filter-field,
+[data-theme="dark"] .app-shell .detail-section h3,
+[data-theme="dark"] .app-shell .draft-content h4,
+[data-theme="dark"] .app-shell .draft-list,
+[data-theme="dark"] .app-shell .analysis-text,
+[data-theme="dark"] .app-shell .verification-history h4,
+[data-theme="dark"] .app-shell .verification-outcome-note,
+[data-theme="dark"] .app-shell .investigation-panel h5 {
+  color: var(--ink-secondary);
+}
+
+[data-theme="dark"] .app-shell .verification-phase-title,
+[data-theme="dark"] .app-shell .verification-meta dd,
+[data-theme="dark"] .app-shell .investigation-panel h4,
+[data-theme="dark"] .app-shell .cause-header h6 {
+  color: var(--ink);
+}
+
+[data-theme="dark"] .app-shell .exception-cell,
+[data-theme="dark"] .app-shell .field-error {
+  color: var(--fail-ink);
+}
+
+[data-theme="dark"] .app-shell .alert-error {
+  background: var(--fail-bg);
+  color: var(--fail-ink);
+  border-color: var(--fail-border);
+}
+
+[data-theme="dark"] .app-shell .alert-warning,
+[data-theme="dark"] .app-shell .reproducibility-badge,
+[data-theme="dark"] .app-shell .confidence-medium,
+[data-theme="dark"] .app-shell .verification-blocked {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border-color: var(--warn-border);
+}
+
+[data-theme="dark"] .app-shell .method-badge,
+[data-theme="dark"] .app-shell .evidence-badge,
+[data-theme="dark"] .app-shell .evidence-field {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+[data-theme="dark"] .app-shell .project-badge,
+[data-theme="dark"] .app-shell .confidence-high,
+[data-theme="dark"] .app-shell .verification-present,
+[data-theme="dark"] .app-shell .verification-passed {
+  background: var(--pass-bg);
+  color: var(--pass-ink);
+}
+
+[data-theme="dark"] .app-shell .verification-outcome-expected {
+  color: var(--pass-ink);
+}
+
+[data-theme="dark"] .app-shell .verification-failed {
+  background: var(--fail-bg);
+  color: var(--fail-ink);
+}
+
+[data-theme="dark"] .app-shell .project-badge-local,
+[data-theme="dark"] .app-shell .confidence-low,
+[data-theme="dark"] .app-shell .verification-missing,
+[data-theme="dark"] .app-shell .verification-none {
+  background: var(--neutral-bg);
+  color: var(--neutral-ink);
 }
